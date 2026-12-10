@@ -242,6 +242,90 @@ describe('UncoveredCareService.raiseUncoveredOnce', () => {
     expect(notifyHouseholdParents).not.toHaveBeenCalled();
   });
 
+  describe('windows that have already ended are never pushed', () => {
+    // FIXED_NOW is Sat 2026-08-01 12:00 UTC.
+    const satArgs = (startTime: string, endTime: string, id = 'cm-sat') => ({
+      ...baseArgs,
+      localDate: '2026-08-01',
+      timezone: 'UTC',
+      needWindows: [
+        needWindow({
+          id,
+          rrule: 'FREQ=WEEKLY;BYDAY=SA',
+          startTime,
+          endTime,
+        }),
+      ],
+    });
+
+    it('persists an ended window but does not push', async () => {
+      const eventRepo = makeEventRepo();
+      const svc = new UncoveredCareService(eventRepo);
+
+      const result = await svc.raiseUncoveredOnce(satArgs('07:00', '09:00'));
+
+      expect(result.inserted).toHaveLength(1);
+      expect(result.pushed).toHaveLength(0);
+      expect(notifyHouseholdParents).not.toHaveBeenCalled();
+    });
+
+    it('still pushes a window in progress (start < now < end)', async () => {
+      const svc = new UncoveredCareService(makeEventRepo());
+
+      const result = await svc.raiseUncoveredOnce(satArgs('11:00', '13:00'));
+
+      expect(result.pushed).toHaveLength(1);
+      expect(notifyHouseholdParents).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not push a window that ends exactly now', async () => {
+      const svc = new UncoveredCareService(makeEventRepo());
+
+      const result = await svc.raiseUncoveredOnce(satArgs('10:00', '12:00'));
+
+      expect(result.inserted).toHaveLength(1);
+      expect(result.pushed).toHaveLength(0);
+      expect(notifyHouseholdParents).not.toHaveBeenCalled();
+    });
+
+    it('a mixed ended + upcoming batch pushes only the upcoming one, singular body', async () => {
+      const svc = new UncoveredCareService(makeEventRepo());
+
+      const result = await svc.raiseUncoveredOnce({
+        ...baseArgs,
+        localDate: '2026-08-01',
+        timezone: 'UTC',
+        needWindows: [
+          needWindow({
+            id: 'cm-ended',
+            childId: 'child1',
+            rrule: 'FREQ=WEEKLY;BYDAY=SA',
+            startTime: '07:00',
+            endTime: '09:00',
+          }),
+          needWindow({
+            id: 'cm-upcoming',
+            childId: 'child2',
+            rrule: 'FREQ=WEEKLY;BYDAY=SA',
+            startTime: '14:00',
+            endTime: '15:00',
+          }),
+        ],
+      });
+
+      expect(result.inserted).toHaveLength(2);
+      expect(result.pushed).toHaveLength(1);
+      expect(result.pushed[0]?.commitmentId).toBe('cm-upcoming');
+      expect(notifyHouseholdParents).toHaveBeenCalledWith(
+        'h1',
+        expect.objectContaining({
+          body: 'A time you need your nanny is not on the schedule.',
+        }),
+        { excludeUserId: undefined }
+      );
+    });
+  });
+
   it('pushes with uncovered_care_detected type and localDate when windows are inserted', async () => {
     const eventRepo = makeEventRepo();
     const svc = new UncoveredCareService(eventRepo);

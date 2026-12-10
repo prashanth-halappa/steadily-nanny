@@ -17,8 +17,10 @@
  * family declared no cover needed for those hours.
  *
  * **Push rule (72 hours):** of the windows this call genuinely inserts, only
- * the ones starting within `UNCOVERED_PUSH_WITHIN_MS` of now push
- * immediately — an urgent, actionable gap. Windows further out are persisted
+ * the ones starting within `UNCOVERED_PUSH_WITHIN_MS` of now AND not yet ended
+ * push immediately — an urgent, actionable gap (in-progress windows push
+ * whole). Windows that have already ended are persisted but never pushed
+ * (callers fall back to the plain decline/cancel push). Windows further out are persisted
  * silently, tagged `payload.push_gate: 'digest'`, and are picked up by the
  * evening digest job instead. Dedupe is the `shift_events` keyed-unique
  * index — re-detection never re-pushes or re-tags a row.
@@ -168,8 +170,11 @@ export class UncoveredCareService {
 
     // The 72h gate sits downstream of `actuallyInserted`, never mixed into
     // it: a window first detected far out is still recorded (for the
-    // digest), it just doesn't push now.
-    const pushed = actuallyInserted.filter(isImmediate);
+    // digest), it just doesn't push now. A window that has already ended is
+    // recorded too but never pushed — nothing left to book.
+    const pushed = actuallyInserted.filter(
+      w => isImmediate(w) && Date.parse(w.endsAt) > now
+    );
     if (pushed.length === 0) {
       return { inserted: actuallyInserted, pushed: [] };
     }

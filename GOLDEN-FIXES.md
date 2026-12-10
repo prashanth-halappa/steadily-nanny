@@ -411,6 +411,12 @@ Format: **Symptom → Root cause → Where the fix lives in this repo → What n
 - **Where the fix lives:** in the worktree, symlink it before doing anything else — `mkdir -p node_modules/@steadily-nanny && ln -s ../../packages/shared-types node_modules/@steadily-nanny/shared-types`. It is gitignored, so it never lands in a commit (`git ls-files node_modules` must stay empty).
 - **What not to do:** don't conclude "the schema change had no effect" and start editing consumers to match the stale type. Don't `bun install` inside the worktree to fix it — that materialises a second full dependency tree per worktree. And when a worktree's test result contradicts the source you can read on screen, check module resolution *before* you doubt the test.
 
+**57. "No one booked" push about a gap that already ended**
+- **Symptom:** the 18:35 evening digest told a parent no one was booked for today's 07:00-09:00 window, hours after it finished.
+- **Root cause:** both the immediate push (`uncoveredCareService`) and the digest (`collectUncoveredWindows`) filtered on a window's *start* only; a window that began in the past passes `start - now < 72h` trivially, and recompute still lists it as uncovered.
+- **Where the fix lives:** `uncoveredCareService.ts` pushes only windows with `endsAt > now` (ended windows are still persisted; callers' `pushed.length === 0` fallback sends the plain decline/cancel push), and `uncoveredDigestJob.ts` `collectUncoveredWindows`' `add` drops `endsAt <= now`. See `docs/12-NEED-COVERAGE.md` §5.
+- **What not to do:** don't gate "is this actionable" on `startsAt` alone, and don't stop persisting ended windows to silence the push - the `shift_events` row is the dedupe key.
+
 ## Documented-only (v1 slim) — not shipped in this template
 
 These fixes are real and were expensive to learn, but the feature they protect is intentionally **not** part of this template's v1 scope (see `PORTING.md` for the full exclusion list and why). The lesson is preserved here so it isn't lost; port the feature in from your reference app first, then re-apply the fix.

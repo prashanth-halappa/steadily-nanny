@@ -20,7 +20,7 @@ here rather than restating the maths.
 | **Need window** / **care hours** | Parent-facing copy; `child_commitments` rows | A recurring local-time span when a child **requires** care (preschool pickup window, nap coverage, etc.). Every `child_commitments` row is a need window — migration `070_uncovered_care.sql` dropped `excluded_from_cover`, which had inverted the old model. |
 | **Uncovered time** / **uncovered care** | Code, UI, pushes | Part of a need window on a local date that is **not** covered by a qualifying shift or a household closure. |
 | **`uncovered_care` event** | `shift_events.event_type` | Append-only audit row recording that a specific `(child, commitment, interval)` was detected uncovered on a `local_date`. **Not** the source of truth for whether the banner still shows — see §4. |
-| **`uncovered_care_detected` push** | `PUSH_NOTIFICATION_TYPES.UNCOVERED_CARE_DETECTED` | Parent-targeted Expo push fired immediately for a genuinely-new window whose `startsAt` is within 72 hours of the moment it's inserted (§5). |
+| **`uncovered_care_detected` push** | `PUSH_NOTIFICATION_TYPES.UNCOVERED_CARE_DETECTED` | Parent-targeted Expo push fired immediately for a genuinely-new window whose `startsAt` is within 72 hours of the moment it's inserted and which has not yet ended (§5). |
 | **`uncovered_care_digest` push** | `PUSH_NOTIFICATION_TYPES.UNCOVERED_CARE_DIGEST` | Parent-targeted Expo push, at most once per household-local evening, summarizing windows the 72-hour gate silenced (§5). A distinct type from `uncovered_care_detected` — see §8. |
 
 **Naming debt (deliberate):** the DB table and API routes stay `child_commitments`
@@ -232,6 +232,13 @@ same change that restored this gate.
 Further-out windows are persisted silently and picked up by the evening
 digest below, not lost.
 
+**Ended windows never push.** A window whose `endsAt` is at or before now is
+still persisted (tagging unchanged) but excluded from `pushed` — there is
+nothing left to book, and a "No one booked" push about this morning's gap at
+18:35 is noise. Because `pushed` is empty, the decline/cancel fallback
+(`SHIFT_DECLINED` / `SHIFT_CANCELLED`) fires instead. A window already in
+progress (`startsAt < now < endsAt`) still pushes whole.
+
 ### Evening digest
 
 `runUncoveredDigestJob` (`apps/api/src/jobs/uncoveredDigestJob.ts`) tells
@@ -254,6 +261,10 @@ Two clauses, unioned by `uncoveredKey`:
   its row is written — clause (a) alone would mention a far-out window once,
   the evening it was first detected, and never again as it approaches. Clause
   (b) is what re-surfaces it on each of its last three evenings.
+
+**Ended windows are dropped.** Candidates from either clause with
+`endsAt <= now` are discarded before verification results are used — the
+evening digest never reports a gap that has already passed.
 
 **Every candidate is re-verified by recompute before it counts.** A
 `shift_events` row proves a window *was* uncovered when written, never that it

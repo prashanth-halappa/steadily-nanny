@@ -375,6 +375,105 @@ describe('runUncoveredDigestJob — clause (b): closing in', () => {
   });
 });
 
+describe('runUncoveredDigestJob — ended windows', () => {
+  // HOUR_18 = 18:30 local on TODAY. Morning window 07:00-09:00 local (06-08Z).
+  const MORNING: UncoveredWindow = {
+    childId: 'child-1',
+    commitmentId: 'cm-morning',
+    startsAt: '2026-08-10T06:00:00.000Z',
+    endsAt: '2026-08-10T08:00:00.000Z',
+  };
+
+  it('clause (b): a window that ended earlier today sends nothing and never claims', async () => {
+    const { push, sent } = capturingPush();
+    const log = alwaysClaims();
+
+    await runUncoveredDigestJob(
+      candidatesFake([household()]),
+      verifierWithLiveOn({ [TODAY]: [MORNING] }),
+      log,
+      parentsAre(PARENT_ID),
+      push,
+      { now: () => HOUR_18 }
+    );
+
+    expect(sent).toHaveLength(0);
+    expect(log.claim).not.toHaveBeenCalled();
+  });
+
+  it('clause (b): a window still in progress is sent', async () => {
+    const inProgress: UncoveredWindow = {
+      ...LIVE_WINDOW,
+      startsAt: '2026-08-10T17:00:00.000Z',
+      endsAt: '2026-08-10T19:00:00.000Z',
+    };
+    const { push, sent } = capturingPush();
+
+    await runUncoveredDigestJob(
+      candidatesFake([household()]),
+      verifierWithLiveOn({ [TODAY]: [inProgress] }),
+      alwaysClaims(),
+      parentsAre(PARENT_ID),
+      push,
+      { now: () => HOUR_18 }
+    );
+
+    expect(sent).toHaveLength(1);
+  });
+
+  it('ended + upcoming: one push, single-window copy for the upcoming one', async () => {
+    const tomorrow: UncoveredWindow = {
+      childId: 'child-1',
+      commitmentId: 'cm-tomorrow',
+      startsAt: '2026-08-11T19:00:00.000Z',
+      endsAt: '2026-08-11T20:00:00.000Z',
+    };
+    const { push, sent } = capturingPush();
+
+    await runUncoveredDigestJob(
+      candidatesFake(
+        [household()],
+        {},
+        { [HOUSEHOLD_ID]: new Map([['child-1', 'Ivy']]) }
+      ),
+      verifierWithLiveOn({ [TODAY]: [MORNING], '2026-08-11': [tomorrow] }),
+      alwaysClaims(),
+      parentsAre(PARENT_ID),
+      push,
+      { now: () => HOUR_18 }
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.payload.body).toBe(
+      "No one's booked for Ivy on Tue Aug 11, 8:00 pm – 9:00 pm."
+    );
+  });
+
+  it('clause (a): a digest row whose window already ended is dropped even if still live', async () => {
+    const { push, sent } = capturingPush();
+
+    await runUncoveredDigestJob(
+      candidatesFake([household()], {
+        [HOUSEHOLD_ID]: [
+          digestRow({
+            commitmentId: MORNING.commitmentId,
+            startsAt: MORNING.startsAt,
+            endsAt: MORNING.endsAt,
+            localDate: TODAY,
+          }),
+        ],
+      }),
+      verifierWithLiveOn({ [TODAY]: [MORNING] }),
+      alwaysClaims(),
+      parentsAre(PARENT_ID),
+      push,
+      { now: () => HOUR_18 }
+    );
+
+    expect(sent).toHaveLength(0);
+  });
+});
+
 describe('runUncoveredDigestJob — idempotency', () => {
   it('claims once across two runs inside the same window', async () => {
     const { log, claims } = statefulLog();

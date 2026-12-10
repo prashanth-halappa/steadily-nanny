@@ -34,7 +34,8 @@
  * `computeUncovered`, the same pair `detectUncoveredCareForDate` uses) and
  * dropped if its key is no longer in the live set. Skipping this would tell a
  * parent "no one's booked" about a shift that now exists — the worst failure
- * this feature can have.
+ * this feature can have. Likewise, a window whose `endsAt` is at or before now
+ * is dropped from both clauses: it can no longer be booked.
  *
  * WINDOW: `[18:00, 21:00)` household-local, gated via `getLocalClock` (same
  * primitive `reminderJob` uses) — never the recipient's, so two parents in
@@ -682,6 +683,8 @@ async function collectUncoveredWindows(
   const seenKeys = new Set<string>();
   const result: UncoveredWindow[] = [];
   const add = (window: UncoveredWindow): void => {
+    // Ended windows aren't actionable — nothing left to book.
+    if (Date.parse(window.endsAt) <= now.getTime()) return;
     const key = uncoveredKey(window);
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
