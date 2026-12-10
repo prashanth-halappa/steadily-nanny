@@ -115,16 +115,20 @@ export async function registerShiftActivityLayouts(): Promise<void> {
   }
 }
 
-/** `null` when the build has no APNs environment (simulator, Android). */
-async function getApnsEnv(): Promise<ApnsEnv | null> {
+/**
+ * expo-application reads `aps-environment` out of embedded.mobileprovision,
+ * which App Store and TestFlight builds do NOT ship — so it reports null on
+ * exactly the builds real users run. Only a dev/ad-hoc profile can say
+ * 'development'; anything else is production. (A simulator token sent as
+ * production is rejected by APNs and the server drops it.)
+ */
+async function getApnsEnv(): Promise<ApnsEnv> {
   try {
     const env =
       await Application.getIosPushNotificationServiceEnvironmentAsync();
-    if (env === 'development') return 'sandbox';
-    if (env === 'production') return 'production';
-    return null;
+    return env === 'development' ? 'sandbox' : 'production';
   } catch {
-    return null;
+    return 'production';
   }
 }
 
@@ -141,7 +145,6 @@ async function sendOnce(key: string, send: () => Promise<void>) {
 
 export async function uploadStartToken(token: string): Promise<void> {
   const apnsEnv = await getApnsEnv();
-  if (!apnsEnv) return;
   await sendOnce(`start:${token}`, async () =>
     liveActivitiesApi.registerStartToken({
       deviceId: await getInstallId(),
@@ -154,7 +157,6 @@ export async function uploadStartToken(token: string): Promise<void> {
 
 async function uploadUpdateToken(token: string, shiftId: string) {
   const apnsEnv = await getApnsEnv();
-  if (!apnsEnv) return;
   await sendOnce(`update:${shiftId}:${token}`, async () =>
     liveActivitiesApi.registerUpdateToken({
       deviceId: await getInstallId(),

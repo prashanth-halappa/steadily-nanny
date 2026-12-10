@@ -138,10 +138,24 @@ describe('uploadStartToken', () => {
     );
   });
 
-  it('sends nothing from a build with no APNs environment', async () => {
+  // TestFlight / App Store builds carry no embedded.mobileprovision, so
+  // expo-application reports null there — and those builds ARE production.
+  it('treats an unreported APNs environment as production (store/TestFlight)', async () => {
     apnsEnvMock.mockImplementation(() => Promise.resolve(null));
     await lib.uploadStartToken('start-1');
-    expect(registerStartToken).not.toHaveBeenCalled();
+    expect(registerStartToken).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'start-1', apnsEnv: 'production' })
+    );
+  });
+
+  it('treats a failed APNs environment lookup as production', async () => {
+    apnsEnvMock.mockImplementation(() =>
+      Promise.reject(new Error('no profile'))
+    );
+    await lib.uploadStartToken('start-1');
+    expect(registerStartToken).toHaveBeenCalledWith(
+      expect.objectContaining({ apnsEnv: 'production' })
+    );
   });
 });
 
