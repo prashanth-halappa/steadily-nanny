@@ -146,7 +146,11 @@ async function getApnsEnv(): Promise<ApnsEnv> {
   }
 }
 
-async function sendOnce(key: string, send: () => Promise<void>) {
+async function sendOnce(
+  kind: 'start' | 'update',
+  key: string,
+  send: () => Promise<void>
+) {
   if (sent.has(key)) return;
   sent.add(key);
   try {
@@ -154,19 +158,19 @@ async function sendOnce(key: string, send: () => Promise<void>) {
   } catch (error) {
     sent.delete(key); // retry on the next trigger
     trace('upload_failed', {
-      kind: key.split(':')[0],
+      kind,
       error: error instanceof Error ? error.message : String(error),
     });
     reportWidgetFailure('shiftLa:upload', error);
     return;
   }
-  trace('upload_ok', { kind: key.split(':')[0] });
+  trace('upload_ok', { kind });
 }
 
 export async function uploadStartToken(token: string): Promise<void> {
   const apnsEnv = await getApnsEnv();
   trace('start_token_received', { apns_env: apnsEnv });
-  await sendOnce(`start:${token}`, async () =>
+  await sendOnce('start', `start:${token}`, async () =>
     liveActivitiesApi.registerStartToken({
       deviceId: await getInstallId(),
       token,
@@ -178,7 +182,7 @@ export async function uploadStartToken(token: string): Promise<void> {
 
 async function uploadUpdateToken(token: string, shiftId: string) {
   const apnsEnv = await getApnsEnv();
-  await sendOnce(`update:${shiftId}:${token}`, async () =>
+  await sendOnce('update', `update:${shiftId}:${token}`, async () =>
     liveActivitiesApi.registerUpdateToken({
       deviceId: await getInstallId(),
       shiftId,
