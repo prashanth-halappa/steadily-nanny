@@ -19,6 +19,14 @@ export const appEnvSchema = z.object({
     .string()
     .transform(val => val === 'true')
     .default(false),
+
+  // ── APNs (Live Activities, docs/13-LIVE-ACTIVITIES.md) ─────────────────────
+  // All optional: if the key id, team id or key is missing, shift Live
+  // Activities are a logged no-op. APNS_PRIVATE_KEY is the .p8 PEM text.
+  APNS_KEY_ID: z.string().optional(),
+  APNS_TEAM_ID: z.string().optional(),
+  APNS_PRIVATE_KEY: z.string().optional(),
+  APNS_BUNDLE_ID: z.string().default('com.jetto.steadily.nanny'),
 });
 
 /** App-specific env variables inferred from the schema. */
@@ -36,4 +44,5 @@ export const productionRequiredAppKeys =
  */
 export const appTestEnv: AppEnv = {
   APP_EXAMPLE_FEATURE_ENABLED: false,
+  APNS_BUNDLE_ID: 'com.jetto.steadily.nanny',
 };

@@ -54,6 +54,9 @@ const startOnTheClock = mock((..._args: unknown[]) => Promise.resolve());
 const completeWithReceipt = mock((..._args: unknown[]) => Promise.resolve());
 const beginClockOut = mock(() => {});
 const abortClockOut = mock(() => {});
+const claimShiftActivityForClockIn = mock((_shiftId: string) =>
+  Promise.resolve(false)
+);
 
 mock.module('@/src/api/endpoints/timeEntries', () => ({
   timeEntryApi: { clockIn: clockInMock, clockOut: clockOutMock },
@@ -72,6 +75,10 @@ mock.module('@/src/lib/liveActivity', () => ({
   endIfStillRunning: mock(() => Promise.resolve()),
 }));
 
+mock.module('@/src/lib/shiftLiveActivityTokens', () => ({
+  claimShiftActivityForClockIn,
+}));
+
 let useClockIn: typeof import('../useClockIn').useClockIn;
 let useClockOut: typeof import('../useClockOut').useClockOut;
 
@@ -84,6 +91,8 @@ beforeEach(async () => {
   completeWithReceipt.mockClear();
   beginClockOut.mockClear();
   abortClockOut.mockClear();
+  claimShiftActivityForClockIn.mockClear();
+  claimShiftActivityForClockIn.mockImplementation(() => Promise.resolve(false));
   onlineManager.setOnline(true);
   useClockIn = (await import('../useClockIn')).useClockIn;
   useClockOut = (await import('../useClockOut')).useClockOut;
@@ -168,6 +177,51 @@ describe('useClockIn', () => {
     // shift query resolves.
     await waitFor(() => expect(startOnTheClock).toHaveBeenCalledTimes(1));
     expect(startOnTheClock).toHaveBeenCalledWith(MATCHED_ENTRY, null, '');
+  });
+
+  /**
+   * The server push-started a `ShiftActivity` for this shift and moves it to
+   * onTheClock itself — a second on-device activity would duplicate it.
+   */
+  it("leaves the lock screen to the server's shift activity when one is live for the matched shift", async () => {
+    clockInMock.mockImplementation(() => Promise.resolve(MATCHED_ENTRY));
+    claimShiftActivityForClockIn.mockImplementation(() =>
+      Promise.resolve(true)
+    );
+    const { result } = renderHookWithProviders(() => useClockIn());
+
+    await act(async () => {
+      await result.current.mutateAsync({ household_id: HOUSEHOLD_ID });
+    });
+
+    await waitFor(() =>
+      expect(claimShiftActivityForClockIn).toHaveBeenCalledWith(SHIFT_ID)
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(startOnTheClock).not.toHaveBeenCalled();
+  });
+
+  it('starts the on-device activity when no server activity is live for the matched shift', async () => {
+    clockInMock.mockImplementation(() => Promise.resolve(MATCHED_ENTRY));
+    const { result } = renderHookWithProviders(() => useClockIn());
+
+    await act(async () => {
+      await result.current.mutateAsync({ household_id: HOUSEHOLD_ID });
+    });
+
+    await waitFor(() => expect(startOnTheClock).toHaveBeenCalledTimes(1));
+    expect(claimShiftActivityForClockIn).toHaveBeenCalledWith(SHIFT_ID);
+  });
+
+  it('never asks about a server activity for an unmatched clock-in', async () => {
+    const { result } = renderHookWithProviders(() => useClockIn());
+
+    await act(async () => {
+      await result.current.mutateAsync({ household_id: HOUSEHOLD_ID });
+    });
+
+    await waitFor(() => expect(startOnTheClock).toHaveBeenCalledTimes(1));
+    expect(claimShiftActivityForClockIn).not.toHaveBeenCalled();
   });
 
   it('does not start one when the clock-in failed', async () => {

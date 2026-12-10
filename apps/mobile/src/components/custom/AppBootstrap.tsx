@@ -9,6 +9,7 @@ import { useCalendarSync } from '@/src/domains/schedule/hooks/useCalendarSync';
 import { useAppStatus } from '@/src/hooks/queries/useAppStatus';
 import { NOTIFICATION_ROUTE_MAP } from '@/src/lib/notificationRouteMap';
 import { useNotificationObserver } from '@/src/lib/pushNotification';
+import { useShiftLiveActivityTokens } from '@/src/lib/shiftLiveActivityTokens';
 import { useLiveActivitySync } from '@/src/lib/useLiveActivitySync';
 import { useWidgetSnapshotSync } from '@/src/lib/useWidgetSnapshotSync';
 import { ensureWidgetArt } from '@/src/lib/widgetArt';
@@ -36,6 +37,9 @@ export function AppBootstrap() {
   // The "on the clock" Live Activity: cross-device correction and the late
   // shift match. Here rather than on a screen so it follows the clock.
   useLiveActivitySync();
+  // The server-driven shift Live Activity: registers both LA layouts at
+  // launch, uploads push-to-start / update tokens, ends them on sign-out.
+  useShiftLiveActivityTokens();
 
   return null;
 }

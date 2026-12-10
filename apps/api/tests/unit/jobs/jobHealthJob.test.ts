@@ -19,13 +19,14 @@ const HOUR_MS = 60 * 60 * 1000;
 const NOW = new Date('2026-08-17T12:00:00.000Z');
 
 describe('evaluateJobHealth — the static job table', () => {
-  it('covers exactly the 9 jobs that actually run in production, per the audit', () => {
+  it('covers exactly the 10 jobs that actually run in production (9 per the audit + live-activity)', () => {
     const names = REGISTERED_JOBS.map(j => j.jobName).sort();
     expect(names).toEqual(
       [
         'cancellation-pay-reconcile',
         'cover-ask-expiry',
         'integrity-checks',
+        'live-activity',
         'no-show-digest',
         'no-show-sweep',
         'reminders',

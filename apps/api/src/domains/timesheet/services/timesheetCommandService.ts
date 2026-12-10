@@ -43,6 +43,7 @@ import {
   HouseholdMemberRepository,
   HouseholdRepository,
 } from '../../household';
+import { syncShiftInBackground } from '../../liveActivity/services/shiftLiveActivityService';
 import {
   notifyHouseholdParents,
   notifyUser,
@@ -561,7 +562,7 @@ export class TimesheetCommandService {
     }
 
     const carerDisplayName = await this.resolveCarerDisplayName(userId);
-    return this.timeEntryRepo.clockIn({
+    const entry = await this.timeEntryRepo.clockIn({
       household_id: input.household_id,
       carer_id: userId,
       carer_display_name: carerDisplayName,
@@ -578,6 +579,8 @@ export class TimesheetCommandService {
       kind: 'worked',
       status: 'running',
     });
+    syncShiftInBackground(entry.shift_id);
+    return entry;
   }
 
   /**
@@ -719,7 +722,7 @@ export class TimesheetCommandService {
       await this.weekStartsOnFor(entry.household_id)
     );
     if (boundary) {
-      return this.clockOutAcrossWeeks(userId, entry, {
+      const fragment = await this.clockOutAcrossWeeks(userId, entry, {
         clockInAt,
         clockOutAt,
         boundary,
@@ -728,6 +731,8 @@ export class TimesheetCommandService {
         note: input.note,
         observedClockOutAt,
       });
+      syncShiftInBackground(entry.shift_id);
+      return fragment;
     }
 
     await this.assertNoOverlap(
@@ -762,6 +767,7 @@ export class TimesheetCommandService {
     // `updated.carer_id`, which is nullable now that a deleted carer's rows
     // survive with carer_id = NULL (see the schema comment on TimeEntry).
     await this.rollUpIntoTimesheet(updated, userId);
+    syncShiftInBackground(entry.shift_id);
     return updated;
   }
 

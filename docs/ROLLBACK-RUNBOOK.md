@@ -57,6 +57,7 @@ cover-ask-expiry             3-58/5 * * * *
 shift-completion             40 3 * * *
 no-show-digest               50 * * * *
 job-health                   15 6 * * *
+live-activity                1-56/5 * * * *
 ```
 
 **Kill switch for any job:** delete (or comment out) its entry in `CRON_JOBS`
@@ -74,6 +75,7 @@ waiting for its schedule.
 | `cover-ask-expiry` | D-22/D-47. Expires unanswered cover asks by writing `status='cancelled'`, `cancelled_by=null`. A bug here **mass-cancels shifts**. Highest-blast-radius job. | Remove its `3-58/5 * * * *` entry from `CRON_JOBS`, deploy. |
 | `shift-completion` | D-24/S2. Batch-writes `completed` on past confirmed shifts. Wrong window = wrong statuses at scale. | Remove `40 3 * * *`, deploy. |
 | `no-show-digest` | D-26/A1. Morning digest (window `[07:00,10:00)`). Worst case is push noise. | Remove `50 * * * *`, deploy. |
+| `live-activity` | Shift Live Activities over APNs (`docs/13-LIVE-ACTIVITIES.md`). Writes only its own `live_activity_*` tables, never a shift. Worst case is wrong/stuck lock-screen activities or push noise. **Softest, total switch:** `wrangler secret delete APNS_PRIVATE_KEY` (or `APNS_KEY_ID`/`APNS_TEAM_ID`) — with any of the three unset the sweep AND every write-path hook are no-ops that touch no table. Already-started activities then stay until iOS expires them (8 h, 12 h stale). | Remove `1-56/5 * * * *`, deploy (stops the 30-min-ahead starts and the time-based phase flips; write-path hooks still sync while the secrets are set). |
 | `job-health` | J1-b/S2. Read-only: reads `job_runs`, writes nothing. Worst case is a noisy or missing alert. **Softest switch first:** unset `OPS_ALERT_USER_IDS` (`wrangler secret delete`) to silence alerting while the job keeps recording findings in `job_runs.summary`. The old pg_net failure probe (`job_http_failures`) no longer exists, so it cannot be the expensive part. | Remove `15 6 * * *`, deploy. |
 
 Verify what is actually live (not what the file says): the Cloudflare

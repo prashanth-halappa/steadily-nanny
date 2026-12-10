@@ -38,6 +38,7 @@ import {
   HouseholdRepository,
   NotAHouseholdParentError,
 } from '../../household';
+import { syncShiftInBackground } from '../../liveActivity/services/shiftLiveActivityService';
 import { notifyHouseholdParents, notifyUser } from '../../notification';
 import { ShiftNotFoundError } from '../errors/shiftErrors';
 import { ShiftEventRepository } from '../repositories/shiftEventRepository';
@@ -99,6 +100,7 @@ export class ShiftCommandService {
     }
 
     const updated = await this.shiftRepo.confirmPending(shiftId);
+    syncShiftInBackground(shiftId);
 
     // Fire-and-forget: confirmPending has already committed, so failing here
     // would 500 on a shift that IS confirmed and the retry would 400
@@ -729,6 +731,8 @@ export class ShiftCommandService {
       setNote,
       origin: 'parent_proposed',
     });
+    // Times moved, or demoted to pending → the activity updates or ends.
+    syncShiftInBackground(shiftId);
 
     const carerId = updated.carer_id;
     const demoted =

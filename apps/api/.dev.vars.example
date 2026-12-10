@@ -37,3 +37,11 @@ EMAIL_AUTH_ENABLED=true
 # Optional monitoring / alerting.
 SENTRY_DSN=
 OPS_ALERT_USER_IDS=
+
+# Optional. Shift Live Activities over APNs (docs/13-LIVE-ACTIVITIES.md).
+# Unset = off. Local workerd cannot reach APNs (HTTP/2), so these only matter
+# on a deployed Worker or `wrangler dev --remote`.
+APNS_KEY_ID=
+APNS_TEAM_ID=
+APNS_PRIVATE_KEY=
+APNS_BUNDLE_ID=com.jetto.steadily.nanny

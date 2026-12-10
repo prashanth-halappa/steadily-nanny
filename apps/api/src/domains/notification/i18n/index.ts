@@ -9,7 +9,9 @@
  * Every OTHER push emitter in this repo stays hardcoded English by
  * deliberate, documented convention (push i18n is a deferred, repo-wide
  * concern) — this module exists for A10's specific, named fix, not as an
- * invitation to route every push through it.
+ * invitation to route every push through it. Shift Live Activity props
+ * (`push.liveActivity.*`, domains/liveActivity) also use it: they are
+ * rendered by a widget with no i18n of its own.
  *
  * @module domains/notification/i18n
  */

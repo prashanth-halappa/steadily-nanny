@@ -13,6 +13,7 @@ import { runExampleMaintenanceJob } from '../jobs/exampleMaintenanceJob';
 import { runIntegrityCheckJob } from '../jobs/integrityCheckJob';
 import type { JobHealthJobResult } from '../jobs/jobHealthJob';
 import { runJobHealthJob } from '../jobs/jobHealthJob';
+import { runLiveActivityJob } from '../jobs/liveActivityJob';
 import { runNoShowDigestJob } from '../jobs/noShowDigestJob';
 import { runNoShowJob } from '../jobs/noShowJob';
 import { runReminderJob } from '../jobs/reminderJob';
@@ -156,6 +157,21 @@ export const JobController = {
         successCount: result.expiredCount,
         errorCount: result.errorCount,
         expiry: result.expiry,
+      }),
+    }
+  ),
+
+  /** POST /api/jobs/live-activity — shift Live Activities sweep, every 5 minutes. */
+  runLiveActivity: createTrackedJobHandler(
+    'live-activity',
+    () => runLiveActivityJob(),
+    'Live Activity sweep completed',
+    {
+      mapForJobRun: result => ({
+        totalProcessed: result.candidates,
+        successCount: result.synced,
+        errorCount: result.errorCount,
+        configured: result.configured,
       }),
     }
   ),

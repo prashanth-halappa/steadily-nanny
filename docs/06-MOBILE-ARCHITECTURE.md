@@ -491,6 +491,15 @@ Notifications.setNotificationHandler({
 - **`useNotificationObserver()`** (mounted in the root layout, inside `QueryClientProvider` because it invalidates queries) listens for taps, records an open event, invalidates relevant caches, resolves the payload to an `Href` via a pure, unit-testable `resolveNotificationHref(data)`, and either navigates or queues the link (see §7). It also drains `getLastNotificationResponseAsync()` for cold-start taps.
 - **iOS soft-ask strategy** (in `(private)/_layout.tsx`): rather than prompting at launch, a custom sheet asks first, and only on iOS, only when permission is `undetermined`, only after the account is ≥1 day old, and subject to a delay + attempt-cap tracked in a `notificationStore`. "Enable" then triggers the real OS prompt; "Maybe later" dismisses without prompting — preserving the one real iOS prompt for a moment the user is receptive.
 
+### Live Activities (iOS)
+
+Two layouts share the one `expo-widgets` ActivityConfiguration, dispatched on content-state `name`:
+
+- **`OnTheClock`** (`src/widgets/OnTheClock.tsx`, lifecycle in `src/lib/liveActivity.ts`, kept true by `src/lib/useLiveActivitySync.ts`) — started ON-DEVICE by `useClockIn`. Covers unmatched clock-ins, iOS < 17.2, and shifts the server never started an activity for.
+- **`ShiftActivity`** (`src/widgets/ShiftActivity.tsx`, props = `ShiftActivityProps` in `packages/shared-types/src/schemas/liveActivity.schema.ts`) — started, updated and ended BY THE SERVER over APNs push-to-start, on the nanny's and the parents' phones, for confirmed shifts from 30 min before start. Every string arrives finished from the server.
+
+`src/lib/shiftLiveActivityTokens.ts` (hook mounted in `AppBootstrap`) is the app's whole job for the latter: construct BOTH factories at iOS launch (a push for a layout never constructed on the device renders an error), upload the push-to-start token (`POST /v1/live-activities/start-token`) and running instances' update tokens (`/update-token`, iOS 17.x path) with session-level dedupe, and end local instances on sign-out. `useClockIn` asks `claimShiftActivityForClockIn(shift_id)` first and skips `OnTheClock` when a `ShiftActivity` is live — the server moves that one to `onTheClock`. `useLiveActivitySync`'s orphan sweep cannot touch a `ShiftActivity`: `getInstances()` is filtered by layout name natively. Requires `enablePushNotifications: true` on the `expo-widgets` plugin (`app.config.js`). See `GOLDEN-FIXES.md` #58 for why the update token's `shiftId` is inferred.
+
 ---
 
 ## 9. Observability: Sentry + PostHog

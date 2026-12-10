@@ -190,14 +190,21 @@ const config = {
     ],
     // Phase-0 smoke test (expo/expo#44695): proves the widget extension
     // target compiles against this app's full autolinked pod graph
-    // (Sentry/PostHog/google-signin are the suspect class). No
-    // `enablePushNotifications` — v1 needs no Live Activity push tokens.
+    // (Sentry/PostHog/google-signin are the suspect class).
+    // `enablePushNotifications` is ON for the server-driven shift Live
+    // Activity (push-to-start + per-activity update tokens — see
+    // src/lib/shiftLiveActivityTokens.ts). It sets
+    // `ExpoWidgets_EnablePushNotifications` in Info.plist, which also makes
+    // the on-device OnTheClock activity request a push token (harmless).
+    // No per-LA entry is needed: one ActivityConfiguration serves every
+    // layout, dispatched on content-state `name`.
     // All P0 surfaces are declared now (native shape only, hello-world
     // bodies) so streams C/D land as JS-only diffs against this config.
     [
       'expo-widgets',
       {
         groupIdentifier: 'group.com.jetto.steadily.nanny',
+        enablePushNotifications: true,
         // iOS shows EVERY widget in this list to every user — the gallery
         // cannot be filtered by role — so `displayName` carries the role and
         // `description` says what the user would see. `name` is the target

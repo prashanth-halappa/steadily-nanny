@@ -42,12 +42,24 @@ describe('scheduled', () => {
       '40 3 * * *': 1,
       '50 * * * *': 24,
       '15 6 * * *': 1,
+      '1-56/5 * * * *': 288,
     };
     for (const expr of Object.keys(mod.CRON_JOBS)) {
       expect({ expr, n: ticksPerDay(expr) }).toEqual({
         expr,
         n: expected[expr] ?? -1,
       });
+    }
+  });
+
+  test('no two jobs share a minute-of-hour slot with live-activity', () => {
+    for (let m = 0; m < 60; m++) {
+      const at = new Date(Date.UTC(2026, 10, 22, 12, m));
+      if (!mod.cronMatches('1-56/5 * * * *', at)) continue;
+      const others = Object.keys(mod.CRON_JOBS).filter(
+        e => e !== '1-56/5 * * * *' && mod.cronMatches(e, at)
+      );
+      expect({ m, others }).toEqual({ m, others: [] });
     }
   });
 

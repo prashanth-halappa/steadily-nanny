@@ -77,6 +77,7 @@ export const REGISTERED_JOBS: readonly RegisteredJobHealthDef[] = [
   { jobName: 'no-show-digest', maxGapMs: 3 * HOUR_MS, runsPer24h: 24 },
   { jobName: 'no-show-sweep', maxGapMs: 1 * HOUR_MS, runsPer24h: 144 },
   { jobName: 'cover-ask-expiry', maxGapMs: 1 * HOUR_MS, runsPer24h: 288 },
+  { jobName: 'live-activity', maxGapMs: 1 * HOUR_MS, runsPer24h: 288 },
 ];
 
 /** Wide enough to still see a daily job's last success from its longest budget. */

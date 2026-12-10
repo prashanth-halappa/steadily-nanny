@@ -12,6 +12,7 @@ export * from './availability';
 export * from './child';
 export * from './household';
 export * from './legal';
+export * from './liveActivity';
 export * from './pay';
 export * from './platform';
 export * from './schedule';

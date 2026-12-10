@@ -53,6 +53,9 @@
   //   SENTRY_DSN
   //   OPS_ALERT_USER_IDS     (optional, job-health push alerts)
   //   POSTHOG_API_KEY                         (optional)
+  //   APNS_KEY_ID, APNS_TEAM_ID, APNS_PRIVATE_KEY (optional, .p8 PEM text)
+  //                          shift Live Activities over APNs; any missing → off.
+  //                          APNS_BUNDLE_ID defaults to com.jetto.steadily.nanny.
 
   // ONE every-minute trigger (free plan allows 5). Each job's own schedule
   // lives in CRON_JOBS in src/scheduled.ts and is matched on every tick.

@@ -45,6 +45,7 @@ The contract between apps lives in `shared-types`: the API validates requests wi
 | 10 | [NEW-APP-CHECKLIST](./10-NEW-APP-CHECKLIST.md) | Step-by-step build order from empty folder to first end-to-end feature |
 | 11 | [MONEY](./11-MONEY.md) | Minor-unit + currency-column convention, pay arrangements (effective-dated, append-only), compute-live/freeze-at-approval, no-arrangement-never-zero, PTO ledger, reimbursements-are-not-wages, money-table access stance (service-layer gates, no RLS) |
 | 12 | [NEED-COVERAGE](./12-NEED-COVERAGE.md) | Per-child need windows vs shift cover, `computeUncovered` in shared-types, live UI vs append-only `uncovered_care` events, detection triggers, `parent_cover`, role visibility, push dedupe |
+| 13 | [LIVE-ACTIVITIES](./13-LIVE-ACTIVITIES.md) | iOS shift Live Activities: server-started over APNs (push-to-start, iOS 18 broadcast channels vs 17.x per-token), phases, props contract, the 5-min sweep, write-path hooks, tables, env, kill switch |
 | — | [ROLLBACK-RUNBOOK](./ROLLBACK-RUNBOOK.md) | Per-risk rollback and kill-switch runbook — which scheduled jobs to unschedule, deploy ordering, and accepted open risks |
 | — | [ONBOARDING-PAY-SCHEDULE-GAPS](./ONBOARDING-PAY-SCHEDULE-GAPS.md) | Parent/nanny onboarding permutations, use-case support matrix, and open gaps across onboarding / pay / schedule |
 | — | [AS-BUILT-PAY-TERMS](./AS-BUILT-PAY-TERMS.md) | The pay/terms contract **as the code implements it** — state model, transitions, entry paths, graded defects, and where the design docs above have gone stale |

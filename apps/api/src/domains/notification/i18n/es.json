@@ -6,5 +6,14 @@
     "listPrefix": "Nadie ha reservado para {{days}}",
     "moreDays_one": "Nadie ha reservado para {{day}} y {{count}} día más",
     "moreDays_other": "Nadie ha reservado para {{day}} y {{count}} días más"
+  },
+  "liveActivity": {
+    "nannyTitleFallback": "Tu turno",
+    "parentTitle": "Turno de {{name}}",
+    "parentTitleFallback": "Turno de hoy",
+    "startsAt": "Empieza a las {{time}}",
+    "notClockedIn": "Sin fichar todavía",
+    "clockedInAt": "Entrada a las {{time}}",
+    "clockedOutAt": "Salida a las {{time}} · {{duration}}"
   }
 }

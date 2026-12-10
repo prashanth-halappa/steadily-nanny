@@ -72,6 +72,7 @@
  * @module domains/schedule/services/scheduleMaterialisationService
  */
 import type { Shift } from '@steadily-nanny/shared-types/schemas/shift.schema';
+import { syncShiftInBackground } from '../../liveActivity/services/shiftLiveActivityService';
 import { ShiftOverlapsError } from '../../shift/errors/shiftErrors';
 // Import the repository files DIRECTLY — never a domain barrel — so this
 // service never pulls another domain's service graph in behind them.
@@ -687,6 +688,7 @@ export class ScheduleMaterialisationService {
       });
       return;
     }
+    if (demoted) syncShiftInBackground(shift.id);
     if (demoted && pattern.carerId) {
       await notifyCarerNeedsReconfirm(pattern.carerId, shift);
     }

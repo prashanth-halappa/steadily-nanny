@@ -40,6 +40,7 @@ import {
   HouseholdRepository,
   NotAHouseholdParentError,
 } from '../../household';
+import { syncShiftInBackground } from '../../liveActivity/services/shiftLiveActivityService';
 import { notifyHouseholdParents, notifyUser } from '../../notification';
 import { PayArrangementRepository } from '../../pay/repositories/payArrangementRepository';
 // Dependency-free leaf (no timesheet-domain load-time coupling) — the same
@@ -808,6 +809,8 @@ export class ShiftChangeRequestCommandService {
       ...rpcArgs,
       p_events: rpcEvents,
     });
+    // Cancel ends the activity; a time change updates it.
+    syncShiftInBackground(applied.shift.id);
     // accept_shift_change_request returns the shift row only — no
     // shift_children join. Preserve the pre-fetch so accept paths stay
     // usable without a second round-trip.

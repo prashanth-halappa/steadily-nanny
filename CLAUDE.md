@@ -14,6 +14,7 @@ This file guides Claude Code (or any AI agent) working in an app built from this
 | [`docs/design/README.md`](./docs/design/README.md) | The design doc set — tokens, the L1–L4 hierarchy rules, voice, art direction, and the per-screen specs — before touching any mobile UI |
 | [`docs/11-MONEY.md`](./docs/11-MONEY.md) | Before touching anything that stores or renders an amount |
 | [`docs/12-NEED-COVERAGE.md`](./docs/12-NEED-COVERAGE.md) | Before touching care hours (`child_commitments`), uncovered-care detection, `CoverCard`, agenda uncovered rows, `parent_cover`, or `uncovered_care` shift events |
+| [`docs/13-LIVE-ACTIVITIES.md`](./docs/13-LIVE-ACTIVITIES.md) | Before touching shift Live Activities: `domains/liveActivity`, APNs, `live_activity_*` tables, the `ShiftActivity` props contract, or any shift/clock write path (they call `syncShiftInBackground`) |
 | [`docs/ROLLBACK-RUNBOOK.md`](./docs/ROLLBACK-RUNBOOK.md) | Per-risk rollback and kill-switch runbook — which scheduled jobs to unschedule, deploy ordering, and accepted open risks |
 | [`GOLDEN-FIXES.md`](./GOLDEN-FIXES.md) | Hard-won production bugs and their fixes — check before touching an area listed here; it's the highest-value doc in this repo |
 | [`SETUP.md`](./SETUP.md) / [`PROVISIONING.md`](./PROVISIONING.md) | Only needed once, when standing up a brand-new app from this template — not for day-to-day feature work |

@@ -21,6 +21,7 @@ import childRoutes from '../domains/child/routes/childRoutes';
 import { handoffRoutes, householdHandoffRoutes } from '../domains/handoff';
 import householdRoutes from '../domains/household/routes/householdRoutes';
 import { legalRoutes } from '../domains/legal';
+import { liveActivityRoutes } from '../domains/liveActivity';
 import { meRoutes } from '../domains/me';
 import notificationsRoutes from '../domains/notification/routes/notificationsRoutes';
 import {
@@ -58,6 +59,7 @@ router.use('/users', usersRoutes);
 router.use('/legal', legalRoutes);
 router.use('/me', meRoutes);
 router.use('/notifications', notificationsRoutes);
+router.use('/live-activities', liveActivityRoutes);
 router.use('/households', householdRoutes);
 router.use('/households/:householdId/children', childRoutes);
 // Per-child fixed commitments (preschool, school, activities, naps — flow

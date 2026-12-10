@@ -18,6 +18,7 @@ import { queryKeys } from '@/src/api/queryKeys';
 import { getLocalizedErrorMessage } from '@/src/lib/errorLocalization';
 import { startOnTheClock } from '@/src/lib/liveActivity';
 import { useIsOnline } from '@/src/lib/network';
+import { claimShiftActivityForClockIn } from '@/src/lib/shiftLiveActivityTokens';
 import { showErrorToast } from '@/src/lib/toast';
 import { useAuthStore } from '@/src/store/auth';
 import {
@@ -149,11 +150,21 @@ export function useClockIn(householdTimezone?: string, householdName?: string) {
       // Wired here rather than in the card so ANY future clock-in call site
       // gets the Live Activity for free. Deliberately not awaited: the
       // activity is decoration, and it swallows its own failures.
-      void startOnTheClock(
-        data,
-        findCachedShift(queryClient, data.shift_id),
-        householdName ?? ''
-      );
+      //
+      // When the server already shows THIS shift on the lock screen (the
+      // push-started `ShiftActivity`), it moves that activity to onTheClock
+      // itself — a second, on-device activity would duplicate it. Unmatched
+      // clock-ins, iOS < 17.2 and shifts with no server activity keep the
+      // on-device one.
+      const shift = findCachedShift(queryClient, data.shift_id);
+      void (async () => {
+        if (
+          data.shift_id &&
+          (await claimShiftActivityForClockIn(data.shift_id))
+        )
+          return;
+        await startOnTheClock(data, shift, householdName ?? '');
+      })();
     },
     onError: (error, variables, context) => {
       if (context?.previous !== undefined) {

@@ -114,3 +114,21 @@ export function createLiveActivitySafe<Props extends object>(
     return undefined;
   }
 }
+
+/**
+ * `addPushToStartTokenListener`, same deal. The native side only observes
+ * the push-to-start token while a JS listener is attached (and only on iOS
+ * 17.2+ with activities enabled), so attaching is what makes it emit.
+ */
+export function addPushToStartTokenListenerSafe(
+  listener: (event: { activityPushToStartToken: string }) => void
+): { remove: () => void } | null {
+  const api = widgets();
+  if (!api) return null;
+  try {
+    return api.addPushToStartTokenListener(listener);
+  } catch (error) {
+    reportWidgetFailure('la:pushToStart', error);
+    return null;
+  }
+}
