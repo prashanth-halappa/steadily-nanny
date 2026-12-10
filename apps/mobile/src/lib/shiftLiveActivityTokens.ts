@@ -49,6 +49,7 @@ import { useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 import { liveActivitiesApi } from '@/src/api/endpoints/liveActivities';
 import { queryKeys } from '@/src/api/queryKeys';
+import { analytics } from '@/src/lib/analytics';
 import {
   addPushToStartTokenListenerSafe,
   reportWidgetFailure,
@@ -66,6 +67,19 @@ const sent = new Set<string>();
 /** Rotation listeners, one per activity id. */
 const rotationSubs = new Map<string, { remove: () => void }>();
 let startTokenSub: { remove: () => void } | null = null;
+
+/**
+ * Breadcrumbs for a flow the server can't see: whether iOS ever hands over a
+ * push-to-start token, and whether it reached the API. PostHog
+ * `live_activity_token` — a handful of events per launch, never the token.
+ */
+function trace(stage: string, extra?: Record<string, unknown>): void {
+  analytics.track('live_activity_token', {
+    stage,
+    ios_version: String(Platform.Version),
+    ...extra,
+  });
+}
 
 /** Test-only. */
 export function resetShiftLiveActivityTokensForTests(): void {
@@ -139,12 +153,19 @@ async function sendOnce(key: string, send: () => Promise<void>) {
     await send();
   } catch (error) {
     sent.delete(key); // retry on the next trigger
+    trace('upload_failed', {
+      kind: key.split(':')[0],
+      error: error instanceof Error ? error.message : String(error),
+    });
     reportWidgetFailure('shiftLa:upload', error);
+    return;
   }
+  trace('upload_ok', { kind: key.split(':')[0] });
 }
 
 export async function uploadStartToken(token: string): Promise<void> {
   const apnsEnv = await getApnsEnv();
+  trace('start_token_received', { apns_env: apnsEnv });
   await sendOnce(`start:${token}`, async () =>
     liveActivitiesApi.registerStartToken({
       deviceId: await getInstallId(),
@@ -246,6 +267,7 @@ export function attachStartTokenListener(): void {
   startTokenSub = addPushToStartTokenListenerSafe(event => {
     void uploadStartToken(event.activityPushToStartToken);
   });
+  trace('listener_attached', { attached: startTokenSub !== null });
 }
 
 /** Signed out: nothing on this lock screen belongs to anyone any more. */

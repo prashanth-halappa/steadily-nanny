@@ -39,6 +39,8 @@ mock.module('@/src/api/endpoints/liveActivities', () => ({
 mock.module('expo-application', () => ({
   getIosPushNotificationServiceEnvironmentAsync: apnsEnvMock,
 }));
+const track = mock((_event: string, _props?: Record<string, unknown>) => {});
+mock.module('@/src/lib/analytics', () => ({ analytics: { track } }));
 mock.module('@/src/lib/userDevice', () => ({
   getInstallId: () => Promise.resolve('device-1'),
 }));
@@ -54,6 +56,7 @@ beforeEach(() => {
   instances = [];
   registerStartToken.mockClear();
   registerUpdateToken.mockClear();
+  track.mockClear();
   apnsEnvMock.mockImplementation(() => Promise.resolve('development'));
 });
 
@@ -156,6 +159,30 @@ describe('uploadStartToken', () => {
     expect(registerStartToken).toHaveBeenCalledWith(
       expect.objectContaining({ apnsEnv: 'production' })
     );
+  });
+});
+
+describe('live_activity_token breadcrumbs', () => {
+  it('records receipt and a failed upload with its error, never the token', async () => {
+    registerStartToken.mockImplementationOnce(() =>
+      Promise.reject(new Error('Request failed with status code 400'))
+    );
+    await lib.uploadStartToken('secret-token');
+    const stages = track.mock.calls.map(([, props]) => props?.stage);
+    expect(stages).toEqual(['start_token_received', 'upload_failed']);
+    expect(track.mock.calls[1]?.[1]).toMatchObject({
+      kind: 'start',
+      error: 'Request failed with status code 400',
+    });
+    expect(JSON.stringify(track.mock.calls)).not.toContain('secret-token');
+  });
+
+  it('records a successful upload', async () => {
+    await lib.uploadStartToken('start-2');
+    expect(track.mock.calls.map(([, props]) => props?.stage)).toEqual([
+      'start_token_received',
+      'upload_ok',
+    ]);
   });
 });
 
