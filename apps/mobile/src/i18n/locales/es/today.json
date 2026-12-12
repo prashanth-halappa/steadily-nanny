@@ -9,6 +9,7 @@
   "since": "Desde las {{time}}",
   "clockOutSheetTitle": "Fichar salida",
   "clockOutSheetHint": "Revisa las horas y añade un descanso si lo tomaste.",
+  "clockOutSnapHint": "Las horas a menos de 5 minutos del horario cuentan como la hora programada.",
   "breakLabel": "Descanso",
   "noBreak": "Sin descanso",
   "breakMinutesOption": "{{minutes}} min",

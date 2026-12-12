@@ -201,6 +201,42 @@ const UNNAMED_PARENT_DISPLAY_NAME = 'A parent';
  */
 const CLOCK_SKEW_TOLERANCE_MS = 60_000;
 
+/**
+ * A live punch this close to the shift's scheduled start or end, early OR
+ * late, counts as the scheduled time. Two-directional on purpose: a snap that
+ * only ever trims early-ins and late-outs is the one-way rounding the US DOL
+ * rejected (FLSA2026-8). The real taps stay in `observed_clock_*_at`.
+ */
+export const SNAP_TO_SCHEDULE_MS = 5 * 60_000;
+
+/**
+ * The pair a clock-out should record, given the real pair and the linked
+ * shift. `snapIn` / `snapOut` are false for an end the nanny DECLARED (a
+ * corrected start, a typed finish): her statement beats the schedule.
+ *
+ * Returns the raw pair untouched if the snapped one would be empty, inverted
+ * or over the session ceiling: the snap must never fail a clock-out.
+ */
+export function snapToSchedule(
+  clockInAt: string,
+  clockOutAt: string,
+  shift: { starts_at: string; ends_at: string } | null | undefined,
+  ends: { snapIn: boolean; snapOut: boolean }
+): { clockInAt: string; clockOutAt: string } {
+  const raw = { clockInAt, clockOutAt };
+  if (!shift) return raw;
+  const near = (actual: string, scheduled: string) =>
+    Math.abs(Date.parse(actual) - Date.parse(scheduled)) <= SNAP_TO_SCHEDULE_MS
+      ? new Date(scheduled).toISOString()
+      : actual;
+  const snapped = {
+    clockInAt: ends.snapIn ? near(clockInAt, shift.starts_at) : clockInAt,
+    clockOutAt: ends.snapOut ? near(clockOutAt, shift.ends_at) : clockOutAt,
+  };
+  const span = Date.parse(snapped.clockOutAt) - Date.parse(snapped.clockInAt);
+  return span > 0 && span <= MAX_SESSION_SPAN_MS ? snapped : raw;
+}
+
 const CARER_ROLES: ReadonlySet<string> = new Set([HOUSEHOLD_ROLES.NANNY]);
 const WRITE_ROLES: ReadonlySet<string> = new Set([
   HOUSEHOLD_ROLES.OWNER,
@@ -690,7 +726,16 @@ export class TimesheetCommandService {
       throw new TimeEntryNotRunningError(timeEntryId, entry.status);
     }
 
-    const scheduledMinutes = await this.freezeScheduledMinutes(entry.shift_id);
+    const shift = entry.shift_id
+      ? await this.shiftRepo.findById(entry.shift_id)
+      : null;
+    const scheduledMinutes = shift
+      ? Math.round(
+          (new Date(shift.ends_at).getTime() -
+            new Date(shift.starts_at).getTime()) /
+            60_000
+        )
+      : null;
     // The tap itself, captured ONCE and used for both the effective fallback
     // below and the audit column, so the ordinary path cannot disagree with
     // itself by the milliseconds between two `new Date()` calls.
@@ -704,10 +749,26 @@ export class TimesheetCommandService {
     // the same pair check as the finish, so a corrected start that lands after
     // the finish or stretches the session past the ceiling is refused here
     // rather than written and discovered later.
-    const { clockInAt } = this.assertClockOrder(
+    const raw = this.assertClockOrder(
       input.clock_in_at ?? entry.clock_in_at,
       clockOutAt
     );
+    // Snap to the schedule (see `SNAP_TO_SCHEDULE_MS`), after the raw pair
+    // passed the checks above. Only an end the app WATCHED snaps: a start she
+    // corrected (in the sheet, or earlier on the running card) and a finish
+    // she typed are her declarations. A snapped finish may sit up to 5
+    // minutes in the future, which `assertClockOrder` would refuse, hence
+    // not re-run on the snapped pair.
+    // ponytail: until that snapped finish passes, a new clock-in overlaps it
+    // and is refused. Clamp the snap to `now` if back-to-back shifts need it.
+    const { clockInAt, clockOutAt: effectiveClockOutAt } =
+      await this.snapUnlessOverlapping(entry, userId, raw, shift, {
+        snapIn:
+          input.clock_in_at === undefined &&
+          entry.clock_in_at === entry.observed_clock_in_at,
+        snapOut: input.clock_out_at === undefined,
+      });
+    const snappedIn = clockInAt !== raw.clockInAt;
 
     // Overlap guard on the RESOLVED finish — never `input.clock_out_at`,
     // which is omitted on the ordinary "tap Clock out" path that uses the
@@ -731,14 +792,14 @@ export class TimesheetCommandService {
     // hours already happened.
     const boundary = this.weekBoundaryWithin(
       clockInAt,
-      clockOutAt,
+      effectiveClockOutAt,
       entry,
       await this.weekStartsOnFor(entry.household_id)
     );
     if (boundary) {
       const fragment = await this.clockOutAcrossWeeks(userId, entry, {
         clockInAt,
-        clockOutAt,
+        clockOutAt: effectiveClockOutAt,
         boundary,
         breakMinutes: input.break_minutes ?? entry.break_minutes,
         scheduledMinutes,
@@ -753,12 +814,12 @@ export class TimesheetCommandService {
       entry.household_id,
       userId,
       clockInAt,
-      clockOutAt,
+      effectiveClockOutAt,
       timeEntryId
     );
 
     const patch: Partial<TimeEntry> = {
-      clock_out_at: clockOutAt,
+      clock_out_at: effectiveClockOutAt,
       observed_clock_out_at: observedClockOutAt,
       break_minutes: input.break_minutes ?? entry.break_minutes,
       scheduled_minutes: scheduledMinutes,
@@ -768,7 +829,7 @@ export class TimesheetCommandService {
     // the `local_date` trigger on every ordinary clock-out for no change.
     // `observed_clock_in_at` is deliberately NOT touched: she is restating
     // when she started, not when the app saw her tap.
-    if (input.clock_in_at !== undefined) {
+    if (input.clock_in_at !== undefined || snappedIn) {
       patch.clock_in_at = clockInAt;
     }
     if (input.note !== undefined) {
@@ -783,6 +844,40 @@ export class TimesheetCommandService {
     await this.rollUpIntoTimesheet(updated, userId);
     syncShiftInBackground(entry.shift_id);
     return updated;
+  }
+
+  /**
+   * `snapToSchedule`, unless the snapped span collides with another entry —
+   * a snap that widens the session by a few minutes must not turn a legal
+   * clock-out into an overlap refusal and strand the running row.
+   */
+  private async snapUnlessOverlapping(
+    entry: TimeEntry,
+    userId: string,
+    raw: { clockInAt: string; clockOutAt: string },
+    shift: { starts_at: string; ends_at: string } | null,
+    ends: { snapIn: boolean; snapOut: boolean }
+  ): Promise<{ clockInAt: string; clockOutAt: string }> {
+    const snapped = snapToSchedule(raw.clockInAt, raw.clockOutAt, shift, ends);
+    if (
+      snapped.clockInAt === raw.clockInAt &&
+      snapped.clockOutAt === raw.clockOutAt
+    ) {
+      return raw;
+    }
+    try {
+      await this.assertNoOverlap(
+        entry.household_id,
+        userId,
+        snapped.clockInAt,
+        snapped.clockOutAt,
+        entry.id
+      );
+      return snapped;
+    } catch (err) {
+      if (err instanceof TimeEntryOverlapError) return raw;
+      throw err;
+    }
   }
 
   /**

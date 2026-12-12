@@ -262,6 +262,7 @@
   },
   "pastMemberNote": "You're no longer with this household. Your record stays here.",
   "editedMarker": "Edited",
+  "clockedMarker": "Clocked {{range}}",
   "earningsSeeBreakdown": "See the breakdown",
   "earningsRateSubline": "{{duration}} × {{rate}}",
   "earningsStructureLine": "{{hours}}h = {{parts}}",

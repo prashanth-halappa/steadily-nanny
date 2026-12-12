@@ -218,6 +218,14 @@ exactly what L4 should be. **Do not touch it**, except:
 
 ---
 
+### 3.5 Clock-out sheet: the snap line
+
+When the running entry is tied to a scheduled shift, the sheet shows one muted
+line under the summary (`clockout-snap-hint`, `today:clockOutSnapHint`):
+"Times within 5 minutes of the schedule count as the scheduled time." The
+summary above it still shows the live times; the receipt afterwards shows the
+counted ones. Rule and limits: `screens-hours.md` §4.2.
+
 ## 4. Persona differences
 
 `TodayScreen.tsx` already forks on `canViewParentSchedule(onboarding.role)` and

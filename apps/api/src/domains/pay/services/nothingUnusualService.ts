@@ -155,9 +155,14 @@ export function wasTimeEntryEdited(entry: TimeEntry): boolean {
   if (!Number.isFinite(clockOutMs) || !Number.isFinite(updatedMs)) {
     return false;
   }
-  const settledMs = Number.isFinite(createdMs)
-    ? Math.max(clockOutMs, createdMs)
-    : clockOutMs;
+  // A finish snapped back to the schedule (`SNAP_TO_SCHEDULE_MS`) is written
+  // at the real tap, up to 5 minutes after the effective clock-out.
+  const observedOutMs = Date.parse(entry.observed_clock_out_at ?? '');
+  const settledMs = Math.max(
+    clockOutMs,
+    Number.isFinite(createdMs) ? createdMs : clockOutMs,
+    Number.isFinite(observedOutMs) ? observedOutMs : clockOutMs
+  );
   return updatedMs > settledMs + EDIT_DETECTION_SLACK_MS;
 }
 

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { TimeEntry } from '../types';
 import {
+  clockedRange,
   entryProvenance,
   isEntryEditable,
   lateEntriesAddedBy,
@@ -340,5 +341,57 @@ describe('lateEntriesAddedBy', () => {
     ).toBeNull();
     expect(lateEntriesAddedBy([makeEntry()], 'u1')).toBeNull();
     expect(lateEntriesAddedBy([], 'u1')).toBeNull();
+  });
+});
+
+describe('snap to schedule — a punch within 5 minutes counts as the scheduled time', () => {
+  const snapped = makeEntry({
+    clock_in_at: '2026-08-03T08:00:00.000Z',
+    clock_out_at: '2026-08-03T16:00:00.000Z',
+    observed_clock_in_at: '2026-08-03T07:58:23.000Z',
+    observed_clock_out_at: '2026-08-03T16:01:10.000Z',
+    updated_at: '2026-08-03T16:01:10.000Z',
+  });
+
+  it('is not "edited": the server moved it, nobody corrected it', () => {
+    expect(wasEntryEdited(snapped)).toBe(false);
+  });
+
+  it('is still "edited" when an end moved by more than 5 minutes', () => {
+    expect(
+      wasEntryEdited(
+        makeEntry({
+          ...snapped,
+          observed_clock_out_at: '2026-08-03T16:06:00.000Z',
+        })
+      )
+    ).toBe(true);
+  });
+
+  it('clockedRange returns the real taps for a snapped entry', () => {
+    expect(clockedRange(snapped)).toEqual({
+      clockInAt: '2026-08-03T07:58:23.000Z',
+      clockOutAt: '2026-08-03T16:01:10.000Z',
+    });
+  });
+
+  it('clockedRange is null when nothing was snapped, and for an edit', () => {
+    expect(clockedRange(makeEntry())).toBeNull();
+    expect(
+      clockedRange(
+        makeEntry({
+          observed_clock_in_at: '2026-08-03T08:00:00.000Z',
+          observed_clock_out_at: '2026-08-03T16:00:00.000Z',
+        })
+      )
+    ).toBeNull();
+    expect(
+      clockedRange(
+        makeEntry({
+          ...snapped,
+          observed_clock_out_at: '2026-08-03T16:06:00.000Z',
+        })
+      )
+    ).toBeNull();
   });
 });

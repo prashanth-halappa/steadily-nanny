@@ -262,6 +262,7 @@
   },
   "pastMemberNote": "Ya no estás en este hogar. Tu registro se queda aquí.",
   "editedMarker": "Corregido",
+  "clockedMarker": "Fichado {{range}}",
   "earningsSeeBreakdown": "Ver el desglose",
   "earningsRateSubline": "{{duration}} × {{rate}}",
   "earningsStructureLine": "{{hours}}h = {{parts}}",

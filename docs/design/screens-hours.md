@@ -327,6 +327,33 @@ from reading "Nothing unusual".
 
 ---
 
+### 4.2 Snap to schedule: the "Clocked" line
+
+A live punch within **5 minutes** of the shift's scheduled start or end, early
+or late, counts as the scheduled time. The server applies it at clock-out to
+both ends (`snapToSchedule`, `SNAP_TO_SCHEDULE_MS` in
+`timesheetCommandService.ts`); the real taps stay in `observed_clock_in_at` /
+`observed_clock_out_at`. It is two-directional on purpose: a snap that only
+trims early-ins and late-outs is one-way rounding, which the US DOL rejected
+(FLSA2026-8).
+
+- **Only watched ends snap.** A start she corrected (running card or clock-out
+  sheet) and a finish she typed are her declarations and stand. Hours added
+  later, edits and unscheduled clock-ins never snap.
+- **The snap never fails a clock-out.** If the snapped span would be inverted,
+  over the session ceiling, or overlap another entry, the real times are kept.
+- **Row.** The range shows the counted times. When the real taps differ at
+  minute level, one muted line sits under it: `Clocked 8:58 AM – 5:01 PM`
+  (`hours-entry-clocked-<id>`, `hours:clockedMarker`). Both roles see it.
+- **Not "Edited".** A gap of up to 5 minutes between observed and counted is a
+  snap, not a correction (`wasEntryEdited`, and the server's
+  `wasTimeEntryEdited` for the nothing-unusual check). Accepted limit: a hand
+  correction of 5 minutes or less also reads as unedited.
+- **Accepted limit.** A finish snapped forward sits up to 5 minutes in the
+  future, so a new clock-in during those minutes is refused as an overlap.
+- Applies in every region, including California, where rounding law is
+  unsettled (*Camp v. Home Depot*, pending). No setting, no running balance.
+
 ## 5. The money card (L3)
 
 `WeekEarningsLine` + `PaidStateCard`, currently the ninth band of `WeekTotal`

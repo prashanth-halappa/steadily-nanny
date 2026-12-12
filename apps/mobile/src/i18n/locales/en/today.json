@@ -9,6 +9,7 @@
   "since": "Since {{time}}",
   "clockOutSheetTitle": "Clock out",
   "clockOutSheetHint": "Check the times, and add a break if you took one.",
+  "clockOutSnapHint": "Times within 5 minutes of the schedule count as the scheduled time.",
   "breakLabel": "Break",
   "noBreak": "No break",
   "breakMinutesOption": "{{minutes}} min",

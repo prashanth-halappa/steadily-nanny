@@ -1009,6 +1009,7 @@ export function ClockInCard({
             // and the server's own clock records it, keeping the
             // second-level precision a typed HH:MM would round away.
             defaultClockOutAt={sheetDefaultClockOutAt}
+            showSnapHint={Boolean(shiftEndsAt)}
             showOverdueHint={sheetShowOverdueHint}
             submitError={refusal}
           />

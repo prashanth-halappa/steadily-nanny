@@ -32,7 +32,11 @@ import { localDateInZone } from '@/src/lib/localDate';
 import { AnimatedPressable } from '~/lib/animations';
 import type { TimeEntry } from '../types';
 import { formatClockTime, formatDuration } from '../utils/duration';
-import { entryProvenance, wasEntryEdited } from '../utils/entryEdited';
+import {
+  clockedRange,
+  entryProvenance,
+  wasEntryEdited,
+} from '../utils/entryEdited';
 import { computeEntryMinutes } from '../utils/entryMinutes';
 import { endsAtLocalMidnight } from '../utils/splitFragment';
 
@@ -124,6 +128,17 @@ export function TimeEntryRow({
             : t('inProgress')
         }${finishesNextDay ? ` ${t('nextDayMarker')}` : ''}`;
 
+  // The real taps, when the server snapped them to the schedule. Compared as
+  // rendered labels: a snap inside the same minute has nothing to show.
+  const clocked = clockedRange(entry);
+  const clockedLabel = clocked
+    ? `${formatClockTime(clocked.clockInAt, timeZone)} – ${formatClockTime(clocked.clockOutAt, timeZone)}`
+    : null;
+  const countedLabel =
+    entry.clock_out_at &&
+    `${clockIn} – ${formatClockTime(entry.clock_out_at, timeZone)}`;
+  const showClocked = clockedLabel !== null && clockedLabel !== countedLabel;
+
   const content = (
     <View
       testID={`hours-entry-row-${entry.id}`}
@@ -175,6 +190,15 @@ export function TimeEntryRow({
             </MetadataLabel>
           ) : null}
         </View>
+        {showClocked ? (
+          <Small
+            testID={`hours-entry-clocked-${entry.id}`}
+            className="text-muted-foreground"
+            tabular
+          >
+            {t('clockedMarker', { range: clockedLabel })}
+          </Small>
+        ) : null}
         {entry.break_minutes > 0 ? (
           <Small
             testID={`hours-entry-break-${entry.id}`}

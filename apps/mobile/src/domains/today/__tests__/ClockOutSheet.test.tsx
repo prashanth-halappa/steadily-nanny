@@ -552,3 +552,12 @@ describe('ClockOutSheet', () => {
     });
   });
 });
+
+describe('ClockOutSheet — snap hint', () => {
+  it('says near-schedule times count as scheduled, only when asked to', () => {
+    expect(
+      renderSheet({ showSnapHint: true }).getByTestId('clockout-snap-hint')
+    ).toBeTruthy();
+    expect(renderSheet().queryByTestId('clockout-snap-hint')).toBeNull();
+  });
+});

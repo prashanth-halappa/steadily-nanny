@@ -556,3 +556,46 @@ describe('TimeEntryRow — provenance marker', () => {
     expect(b.queryByTestId('hours-entry-added-live')).toBeNull();
   });
 });
+
+describe('TimeEntryRow — snapped to the schedule', () => {
+  it('shows the real taps under the counted times, and no Edited marker', () => {
+    const entry = makeEntry({
+      clock_in_at: '2026-08-01T08:00:00.000Z',
+      clock_out_at: '2026-08-01T16:00:00.000Z',
+      observed_clock_in_at: '2026-08-01T07:58:00.000Z',
+      observed_clock_out_at: '2026-08-01T16:01:00.000Z',
+      updated_at: '2026-08-01T16:01:00.000Z',
+    });
+    const { getByTestId, queryByTestId } = render(
+      <TimeEntryRow
+        entry={entry}
+        nowMs={Date.parse('2026-08-02T00:00:00.000Z')}
+        timeZone="UTC"
+        dayDate="2026-08-01"
+      />
+    );
+
+    expect(getByTestId(`hours-entry-clocked-${entry.id}`)).toBeTruthy();
+    expect(queryByTestId(`hours-entry-edited-pill-${entry.id}`)).toBeNull();
+  });
+
+  it('shows no clocked line when the snap stayed inside the same minute', () => {
+    const entry = makeEntry({
+      clock_in_at: '2026-08-01T08:00:00.000Z',
+      clock_out_at: '2026-08-01T16:00:00.000Z',
+      observed_clock_in_at: '2026-08-01T08:00:20.000Z',
+      observed_clock_out_at: '2026-08-01T16:00:40.000Z',
+      updated_at: '2026-08-01T16:00:40.000Z',
+    });
+    const { queryByTestId } = render(
+      <TimeEntryRow
+        entry={entry}
+        nowMs={Date.parse('2026-08-02T00:00:00.000Z')}
+        timeZone="UTC"
+        dayDate="2026-08-01"
+      />
+    );
+
+    expect(queryByTestId(`hours-entry-clocked-${entry.id}`)).toBeNull();
+  });
+});

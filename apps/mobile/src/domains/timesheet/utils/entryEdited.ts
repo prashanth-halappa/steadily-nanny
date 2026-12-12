@@ -22,6 +22,47 @@ import { endsAtLocalMidnight } from './splitFragment';
 const EDIT_DETECTION_SLACK_MS = 60_000;
 
 /**
+ * Mirrors the API's `SNAP_TO_SCHEDULE_MS`: a live punch within 5 minutes of
+ * the shift's scheduled start or end is recorded as the scheduled time, and
+ * the real tap stays in `observed_clock_*_at`.
+ */
+const SNAP_TO_SCHEDULE_MS = 5 * 60_000;
+
+/** How far the effective instant sits from the observed one; 0 if unobserved. */
+function movedBy(
+  observed: string | null | undefined,
+  effective: string | null
+): number {
+  if (!observed || !effective) return 0;
+  const gap = Math.abs(Date.parse(observed) - Date.parse(effective));
+  return Number.isFinite(gap) ? gap : 0;
+}
+
+/**
+ * The real taps behind an entry the server snapped to the schedule, or `null`
+ * when nothing was snapped (or an end moved further than a snap can: that is
+ * an edit and the Edited marker speaks for it). An unobserved end falls back
+ * to the effective time so the caller always gets a full range.
+ */
+export function clockedRange(
+  entry: TimeEntry
+): { clockInAt: string; clockOutAt: string } | null {
+  if (entry.status === 'voided' || !entry.clock_in_at || !entry.clock_out_at) {
+    return null;
+  }
+  const inGap = movedBy(entry.observed_clock_in_at, entry.clock_in_at);
+  const outGap = movedBy(entry.observed_clock_out_at, entry.clock_out_at);
+  if (inGap === 0 && outGap === 0) return null;
+  if (inGap > SNAP_TO_SCHEDULE_MS || outGap > SNAP_TO_SCHEDULE_MS) return null;
+  return {
+    clockInAt: inGap ? (entry.observed_clock_in_at ?? '') : entry.clock_in_at,
+    clockOutAt: outGap
+      ? (entry.observed_clock_out_at ?? '')
+      : entry.clock_out_at,
+  };
+}
+
+/**
  * Was this entry changed after it was clocked out?
  *
  * Since migration 113 this is a comparison of two real values: what the app
@@ -54,8 +95,14 @@ export function wasEntryEdited(entry: TimeEntry): boolean {
 
   const observedIn = entry.observed_clock_in_at ?? null;
   const observedOut = entry.observed_clock_out_at ?? null;
-  if (observedIn !== null && observedIn !== entry.clock_in_at) return true;
-  if (observedOut !== null && observedOut !== entry.clock_out_at) return true;
+  // A gap of up to 5 minutes is the server's snap to the schedule, not a
+  // correction — see `SNAP_TO_SCHEDULE_MS`.
+  // ponytail: a hand correction of 5 minutes or less also reads as unedited.
+  // Put the shift's times on the entry and compare to those if that matters.
+  if (movedBy(observedIn, entry.clock_in_at) > SNAP_TO_SCHEDULE_MS) return true;
+  if (movedBy(observedOut, entry.clock_out_at) > SNAP_TO_SCHEDULE_MS) {
+    return true;
+  }
   // FALLBACK, for the ends the app did not watch. Reached by a pre-113 row, a
   // break/note-only change, and — the case that matters — the half of a split
   // session that CLOSES at the boundary, whose `observed_clock_out_at` is
@@ -77,9 +124,15 @@ export function wasEntryEdited(entry: TimeEntry): boolean {
   // against clock-out alone brands every retro entry as edited from birth;
   // against created_at alone brands every ordinary session, whose two
   // timestamps are a whole shift apart by design.
-  const settledMs = Number.isFinite(createdMs)
-    ? Math.max(clockOutMs, createdMs)
-    : clockOutMs;
+  //
+  // A finish snapped BACK to the schedule was still written at the real tap,
+  // up to 5 minutes after the effective clock-out, so the tap counts too.
+  const observedOutMs = observedOut ? new Date(observedOut).getTime() : NaN;
+  const settledMs = Math.max(
+    clockOutMs,
+    Number.isFinite(createdMs) ? createdMs : clockOutMs,
+    Number.isFinite(observedOutMs) ? observedOutMs : clockOutMs
+  );
   return updatedMs > settledMs + EDIT_DETECTION_SLACK_MS;
 }
 

@@ -159,6 +159,19 @@ function timeEntry(over: Partial<TimeEntry> = {}): TimeEntry {
 }
 
 describe('wasTimeEntryEdited', () => {
+  it('false for a finish the server snapped back to the schedule', () => {
+    // Tapped 16:03, counted as 16:00: the write lands 3 minutes "late".
+    expect(
+      wasTimeEntryEdited(
+        timeEntry({
+          clock_out_at: '2026-08-03T16:00:00.000Z',
+          observed_clock_out_at: '2026-08-03T16:03:00.000Z',
+          updated_at: '2026-08-03T16:03:00.000Z',
+        })
+      )
+    ).toBe(false);
+  });
+
   it('false for a fresh clock-out — updated_at settles at clock-out', () => {
     expect(wasTimeEntryEdited(timeEntry())).toBe(false);
   });

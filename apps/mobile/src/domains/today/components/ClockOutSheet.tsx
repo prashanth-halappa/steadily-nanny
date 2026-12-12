@@ -132,6 +132,9 @@ interface ClockOutSheetProps {
   /** Say out loud that the pre-filled finish is a guess from the schedule,
    * not something the carer did. Set for the forgotten-clock-out path. */
   showOverdueHint?: boolean;
+  /** The entry is tied to a scheduled shift, so the server will snap a
+   * punch within 5 minutes of the schedule. Says so under the summary. */
+  showSnapHint?: boolean;
   /**
    * A refusal the server returned for the LAST submit, already localized by
    * the caller. Rendered inline, alongside the sheet's own pre-submit
@@ -177,6 +180,7 @@ export function ClockOutSheet({
   initialBreakMinutes = 0,
   initialNote = '',
   showOverdueHint = false,
+  showSnapHint = false,
   submitError = null,
   submitErrorAction = null,
   onVoidPress = null,
@@ -555,6 +559,12 @@ export function ClockOutSheet({
               {formatDuration(workedMinutes)}
             </Body>
           </View>
+        ) : null}
+
+        {showSnapHint && mode !== 'edit' ? (
+          <Small testID="clockout-snap-hint" className="text-muted-foreground">
+            {t('clockOutSnapHint')}
+          </Small>
         ) : null}
 
         <Textarea
