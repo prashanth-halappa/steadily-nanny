@@ -232,4 +232,22 @@ describe('notification.schema push types', () => {
     expect(ALL_PUSH_NOTIFICATION_TYPES).toContain('schedule_not_set');
     expect(PUSH_TYPE_AUDIENCE.schedule_not_set).toBe('parent');
   });
+
+  it('registers missed_hours_reminder and hours_added_by_parent as carer-audience types', () => {
+    expect(PUSH_NOTIFICATION_TYPES.MISSED_HOURS_REMINDER).toBe(
+      'missed_hours_reminder'
+    );
+    expect(PUSH_NOTIFICATION_TYPES.HOURS_ADDED_BY_PARENT).toBe(
+      'hours_added_by_parent'
+    );
+    expect(ALL_PUSH_NOTIFICATION_TYPES).toContain('missed_hours_reminder');
+    expect(ALL_PUSH_NOTIFICATION_TYPES).toContain('hours_added_by_parent');
+    expect(PUSH_TYPE_AUDIENCE.missed_hours_reminder).toBe('carer');
+    expect(PUSH_TYPE_AUDIENCE.hours_added_by_parent).toBe('carer');
+    expect(
+      (Object.values(PUSH_NOTIFICATION_TYPES) as string[]).includes(
+        'week_reopened_by_added_hours'
+      )
+    ).toBe(false);
+  });
 });

@@ -40,6 +40,20 @@ describe('QUIET_HOURS_EXEMPT_TYPES', () => {
     ).toBe(false);
     expect(QUIET_HOURS_EXEMPT_TYPES.size).toBe(3);
   });
+
+  // Forgotten clock-in recovery: neither is urgent, so both wait for morning.
+  it('does not exempt missed_hours_reminder or hours_added_by_parent', () => {
+    expect(
+      QUIET_HOURS_EXEMPT_TYPES.has(
+        PUSH_NOTIFICATION_TYPES.MISSED_HOURS_REMINDER
+      )
+    ).toBe(false);
+    expect(
+      QUIET_HOURS_EXEMPT_TYPES.has(
+        PUSH_NOTIFICATION_TYPES.HOURS_ADDED_BY_PARENT
+      )
+    ).toBe(false);
+  });
 });
 
 /**

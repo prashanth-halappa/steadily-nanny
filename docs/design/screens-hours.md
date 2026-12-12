@@ -216,6 +216,16 @@ tail against. Her `hours-flag-link` is prefilled on the paid shape with
 "About the {{hours}} I logged on {{date}}, after this week was settled: " —
 "About", not an accusation; she states a fact and continues in her own words.
 
+**Who added the hours.** The block must never say the nanny logged hours a
+parent added. Both shapes fork on the entries that arrived after the approval
+(for the paid shape, after `approved_at`; the roll-up stamps the
+changed-after-payment flag after the insert, so it cannot be the cutoff): if
+every one was added by the same parent, the headline and detail name that
+adder ("You added…" to the parent who did, "{name} added…" to everyone else).
+Mixed or nanny-added entries keep the existing "{name} logged" wording. The
+nanny's prefilled flag text forks the same way. While this block shows, the
+ephemeral "hours changed after approval" caption stays out of its way.
+
 `WeekMoneyCard` and `PaidStateSection` are untouched by any of this. "Paid"
 stays true *of the approved total*; this block says what the approved total
 does not cover.
@@ -259,6 +269,61 @@ Non-negotiables for this block:
   already does this (`NannyWeekView.tsx:360`) — keep it, and add a
   `metadataLabel` lock line once per list, not per row (`approvedLockNote`
   already exists at the card level; do not duplicate it down the list).
+
+### 4.1 "Not logged yet" lines, provenance, and the add-hours actions
+
+**"Not logged yet" line.** On a day with no live (non-voided) entry of hers,
+each past scheduled shift renders one pressable line in place of "No hours
+logged": `9:00 AM – 5:00 PM · not logged yet`, `Body` tabular
+`text-muted-strong`, a `ChevronRight` in the same slot as `TimeEntryRow`'s
+(`hours-unlogged-shift-<shiftId>`). The day total stays `0m`. A tap opens the
+add-hours sheet prefilled from that shift (date, start, end, `shift_id`).
+Qualifying shifts are `confirmed`/`completed`, **ended**, on a day with no live
+entry; a day that has any entry never gets the line, even beside a split shift
+that no entry overlaps, so the claim is never false on the ledger. **The gate:**
+nothing is claimed while the week's shifts are loading or errored (the list
+falls back to entry days plus today), and nothing is shown to a past member.
+Affordances are absent, not disabled.
+
+**Provenance markers.** An entry not created by a live clock-in carries a
+`metadataLabel` in the marker slot, before "Edited": "Added later" (the nanny
+added it), "Added by {name}" (a parent did; the nanny and co-parents see the
+name), "Added by you" (the viewing parent). They coexist with "Edited" because
+they answer different questions: who put the row there, and whether it moved
+since, so a corrected late entry reads `Added later  Edited`. Voided rows show
+neither. A collapsed day gains "{n} added later", for the same reason
+"Edited" is never hidden behind the collapse. Rows from before the feature
+carry no label.
+
+**Standing action (L4).** First child of the list footer, a ghost link, not a
+peer of the status card. Nanny: "Add hours you worked", opening the sheet on
+a default draft (the week's latest finished day, 9:00 AM – 5:00 PM, never a future time). Parent: "Add hours for
+{name}" for the selected nanny. Hidden for a past member and when the week is
+wholly in the future.
+
+**Parent on-behalf add.** The parent's sheet says the nanny will see the
+parent added the hours, and submits through the parent route. A parent Hours
+week gets a tab for **every active nanny, every week**, so a week she logged
+nothing in is still reachable; the default tab prefers a nanny who has rows
+that week.
+
+**Pre-submit week note.** The consequence of an add is stated in the sheet,
+above submit, not in a toast (the toast stays "Hours added"). Nanny, approved
+unpaid week: it goes back to {family} to approve again. Parent, approved
+unpaid: approving again will be needed. Parent, paid: the approved total
+doesn't change and the hours can't be edited afterwards. Shown only once the
+week's status and payments are known.
+
+**Paid week, nanny.** The server refuses her add (`week_paid`). The sheet keeps
+what she typed, says so, and offers "Send to {family}": it closes first, then
+opens the week thread composer prefilled and editable with her date and range.
+
+**Approve dialog.** When the selected nanny has a past scheduled shift with no
+hours that week, the dialog adds one muted line, "{name} has no hours logged
+for the shift on {days}", under the body. It states, never gates: Approve stays
+enabled. The line is passed only when the gate above holds, and when it shows
+it replaces the "Nothing unusual" reassurance. Added entries also keep a week
+from reading "Nothing unusual".
 
 ---
 
@@ -320,6 +385,7 @@ missing buttons reads as a bug on a screen about money.
 | **Hours error** | `ErrorState variant="network"` + retry replaces the list. |
 | **Earnings error, hours OK** | Day rows and the hours figure stay; the money card degrades to a retry line. This split already exists (`NannyWeekView.tsx:268–277`) and is exactly right — **a money read failing must never make the hours look wrong.** |
 | **Offline** | Banner above the hero band. Corrections queue; the screen never claims a figure is settled while a write is pending. |
+| **Shifts loading / error** | No "not logged yet" lines, no approve-dialog line; the day list is entry days plus today. A claim is never made from an unknown. |
 | **Past member** | The screen keeps its full shape and its full data — this is the record she is owed, and the one surface with something true to show her. `readOnly` strips the verbs (handlers become `undefined`, so affordances are ABSENT, not disabled) and `hours-past-member-note` under the hero band says why. `ScreenHeader` also takes `readOnly`. See §6. |
 
 ---

@@ -15,5 +15,13 @@
     "notClockedIn": "Sin fichar todavía",
     "clockedInAt": "Entrada a las {{time}}",
     "clockedOutAt": "Salida a las {{time}} · {{duration}}"
+  },
+  "missedHours": {
+    "title": "Turno sin registrar",
+    "body": "El turno del {{day}}, {{start}} – {{end}}, aún no está registrado. Añade las horas cuando quieras."
+  },
+  "hoursAddedByParent": {
+    "title": "Horas añadidas",
+    "body": "{{name}} añadió {{hours}} el {{date}}."
   }
 }

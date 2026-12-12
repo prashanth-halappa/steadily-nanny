@@ -321,6 +321,27 @@ describe('NothingUnusualService.computeForWeek — impure wrapper', () => {
     ).toBe(false);
   });
 
+  it('false when an entry was added later (any added_by_role), even on its shift', async () => {
+    const svc = new NothingUnusualService(
+      makeTimeEntryRepo({
+        listForCarerWeek: mock(async () => [
+          timeEntry({ added_by_role: 'carer' }),
+        ]),
+      }),
+      makeShiftRepo(),
+      makeTimesheetRepo()
+    );
+    expect(
+      await svc.computeForWeek(
+        'h1',
+        'carer-1',
+        '2026-08-03',
+        'submitted',
+        okEarnings
+      )
+    ).toBe(false);
+  });
+
   it('false when a priced shift is not from the household pattern', async () => {
     const svc = new NothingUnusualService(
       makeTimeEntryRepo(),

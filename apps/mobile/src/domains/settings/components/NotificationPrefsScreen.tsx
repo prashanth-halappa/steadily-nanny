@@ -92,6 +92,9 @@ const PUSH_TYPE_GROUP: Record<PushNotificationType, NotificationGroup> = {
   shift_no_show: 'schedule',
   shift_no_show_digest: 'schedule',
   shift_reminder: 'schedule',
+  // Forgotten clock-in recovery: both are about her hours, beside clock_out_reminder.
+  missed_hours_reminder: 'hoursAndPay',
+  hours_added_by_parent: 'hoursAndPay',
   // 3-O (§13): a contract is money, not household admin — these four belong
   // beside pay_terms_set, not under Your household with "someone joined".
   terms_proposal_accepted: 'hoursAndPay',

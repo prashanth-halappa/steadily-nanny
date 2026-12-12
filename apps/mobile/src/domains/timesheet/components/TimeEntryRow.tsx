@@ -32,7 +32,7 @@ import { localDateInZone } from '@/src/lib/localDate';
 import { AnimatedPressable } from '~/lib/animations';
 import type { TimeEntry } from '../types';
 import { formatClockTime, formatDuration } from '../utils/duration';
-import { wasEntryEdited } from '../utils/entryEdited';
+import { entryProvenance, wasEntryEdited } from '../utils/entryEdited';
 import { computeEntryMinutes } from '../utils/entryMinutes';
 import { endsAtLocalMidnight } from '../utils/splitFragment';
 
@@ -54,6 +54,8 @@ interface TimeEntryRowProps {
   showDuration?: boolean;
   onPress?: () => void;
   onFlagPress?: () => void;
+  /** Lets "Added by you" read as such; absent → named. */
+  viewerUserId?: string | null;
 }
 
 /**
@@ -89,6 +91,7 @@ export function TimeEntryRow({
   showDuration = false,
   onPress,
   onFlagPress,
+  viewerUserId,
 }: TimeEntryRowProps) {
   const { t } = useTranslation('hours');
   const { isVoided, isRunning, isZeroDuration, minutes } = deriveEntryState(
@@ -99,6 +102,7 @@ export function TimeEntryRow({
   const isPressable = !!onPress && !isVoided && !isRunning;
   const isFlagPressable = isZeroDuration && !isPressable && !!onFlagPress;
   const showEdited = !isVoided && wasEntryEdited(entry);
+  const provenance = isVoided ? null : entryProvenance(entry, viewerUserId);
 
   const clockIn = entry.clock_in_at
     ? formatClockTime(entry.clock_in_at, timeZone)
@@ -153,6 +157,14 @@ export function TimeEntryRow({
               variant="pending"
               label={t('flaggedCheckEntry')}
             />
+          ) : null}
+          {provenance ? (
+            <MetadataLabel
+              testID={`hours-entry-added-${entry.id}`}
+              className="text-muted-strong"
+            >
+              {t(provenance.key, provenance.params)}
+            </MetadataLabel>
           ) : null}
           {showEdited ? (
             <MetadataLabel

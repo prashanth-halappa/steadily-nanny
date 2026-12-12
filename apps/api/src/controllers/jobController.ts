@@ -14,6 +14,7 @@ import { runIntegrityCheckJob } from '../jobs/integrityCheckJob';
 import type { JobHealthJobResult } from '../jobs/jobHealthJob';
 import { runJobHealthJob } from '../jobs/jobHealthJob';
 import { runLiveActivityJob } from '../jobs/liveActivityJob';
+import { runMissedHoursNudgeJob } from '../jobs/missedHoursNudgeJob';
 import { runNoShowDigestJob } from '../jobs/noShowDigestJob';
 import { runNoShowJob } from '../jobs/noShowJob';
 import { runReminderJob } from '../jobs/reminderJob';
@@ -142,6 +143,21 @@ export const JobController = {
         successCount: result.digest.sent,
         errorCount: result.errorCount,
         digest: result.digest,
+      }),
+    }
+  ),
+
+  /** POST /api/jobs/missed-hours-nudge */
+  runMissedHoursNudge: createTrackedJobHandler(
+    'missed-hours-nudge',
+    () => runMissedHoursNudgeJob(),
+    'Missed-hours nudge completed',
+    {
+      mapForJobRun: result => ({
+        totalProcessed: result.nudge.candidates,
+        successCount: result.nudge.sent,
+        errorCount: result.errorCount,
+        nudge: result.nudge,
       }),
     }
   ),

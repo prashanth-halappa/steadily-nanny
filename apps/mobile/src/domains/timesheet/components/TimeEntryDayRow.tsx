@@ -35,7 +35,9 @@
  * The chevron goes INSIDE the already-reserved `CHEVRON_SLOT`, so the day
  * total lands in the same column whether or not the day can collapse.
  */
-import { ChevronDown, ChevronUp } from 'lucide-react-native';
+
+import type { Shift } from '@steadily-nanny/shared-types/schemas/shift.schema';
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react-native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
@@ -52,12 +54,17 @@ import {
 } from '@/src/components/ui/alert-dialog';
 import { LiveDot } from '@/src/components/ui/live-dot';
 import { Text } from '@/src/components/ui/text';
-import { Figure, MetadataLabel, Small } from '@/src/components/ui/typography';
+import {
+  Body,
+  Figure,
+  MetadataLabel,
+  Small,
+} from '@/src/components/ui/typography';
 import { localDateInZone } from '@/src/lib/localDate';
 import { useElevation } from '~/lib/design-tokens/elevation';
 import { useThemeColors } from '~/lib/design-tokens/useThemeColors';
 import type { TimeEntry, TimesheetStatus } from '../types';
-import { formatDuration } from '../utils/duration';
+import { formatClockTime, formatDuration } from '../utils/duration';
 import { isEntryEditable, wasEntryEdited } from '../utils/entryEdited';
 import { computeEntryMinutes } from '../utils/entryMinutes';
 import { formatDisplayDate } from '../utils/week';
@@ -79,6 +86,12 @@ interface TimeEntryDayRowProps {
   onEditEntry?: (entry: TimeEntry) => void;
   /** The week's approval state — an approved week is not correctable. */
   timesheetStatus?: TimesheetStatus | null;
+  /** Lets "Added by you" read as such on a parent's own add. */
+  viewerUserId?: string | null;
+  /** Her past scheduled shifts with no hours, stated on an EMPTY day only. */
+  unloggedShifts?: Shift[];
+  /** Opens the add-hours sheet for a shift. Without it the day stays muted. */
+  onAddHours?: (shift: Shift) => void;
   testID?: string;
 }
 
@@ -95,6 +108,9 @@ export function TimeEntryDayRow({
   timeZone,
   onEditEntry,
   timesheetStatus,
+  viewerUserId,
+  unloggedShifts,
+  onAddHours,
   testID,
 }: TimeEntryDayRowProps) {
   const { t } = useTranslation('hours');
@@ -115,10 +131,14 @@ export function TimeEntryDayRow({
   const isEmpty = entries.length === 0;
   const voidedCount = entries.filter(e => e.status === 'voided').length;
   const editedCount = entries.filter(wasEntryEdited).length;
+  const addedCount = entries.filter(
+    e => e.status !== 'voided' && !!e.added_by_role
+  ).length;
   const daySummary = [
     t('daySummaryEntries', { count: entries.length }),
     voidedCount > 0 ? t('daySummaryVoided', { count: voidedCount }) : null,
     editedCount > 0 ? t('daySummaryEdited', { count: editedCount }) : null,
+    addedCount > 0 ? t('daySummaryAdded', { count: addedCount }) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -192,7 +212,42 @@ export function TimeEntryDayRow({
           </View>
         </Pressable>
 
-        {isEmpty ? (
+        {isEmpty && onAddHours && unloggedShifts?.length ? (
+          <View className="mt-1 gap-1">
+            {unloggedShifts.map(shift => (
+              <Pressable
+                key={shift.id}
+                testID={`hours-unlogged-shift-${shift.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={t('unloggedShiftA11y', {
+                  day: `${t(`schedule:weekday.${weekdayDow(date)}`)} ${formatDisplayDate(date)}`,
+                  range: `${formatClockTime(shift.starts_at, timeZone)} – ${formatClockTime(shift.ends_at, timeZone)}`,
+                })}
+                onPress={() => onAddHours(shift)}
+                hitSlop={8}
+                className="flex-row items-center justify-between gap-2"
+              >
+                <Body
+                  weight="regular"
+                  tabular
+                  className="min-w-0 flex-1 text-muted-strong"
+                >
+                  {t('today:missedShiftBody', {
+                    start: formatClockTime(shift.starts_at, timeZone),
+                    end: formatClockTime(shift.ends_at, timeZone),
+                  })}
+                </Body>
+                <View style={{ width: CHEVRON_SLOT }}>
+                  <Icon
+                    icon={ChevronRight}
+                    size={CHEVRON_SLOT}
+                    className="text-muted-foreground"
+                  />
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        ) : isEmpty ? (
           <Small className="mt-1 text-muted-foreground">
             {isFuture ? t('notYet') : t('noHoursLogged')}
           </Small>
@@ -212,6 +267,7 @@ export function TimeEntryDayRow({
                   showDuration={entries.length > 1}
                   onPress={canEdit ? () => onEditEntry?.(entry) : undefined}
                   onFlagPress={() => setFlagExplainerOpen(true)}
+                  viewerUserId={viewerUserId}
                 />
               );
             })}

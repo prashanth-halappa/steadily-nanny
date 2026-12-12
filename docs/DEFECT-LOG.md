@@ -2695,22 +2695,69 @@ stack.
 
 ## D79a — A nanny who forgot to clock in cannot fix an approved week
 
-**Status:** OPEN · **Severity:** medium — a real dead end, on both sides
+**Status:** FIXED (migration `0005_time_entry_provenance.sql` written, NOT yet applied to prod) · **Severity:** medium — a real dead end, on both sides
 
-Found while fixing D79. `createRetroactiveEntry` throws
-`TimeEntryNotEditableError('new', 'week_approved')`
-(`timesheetCommandService.ts:1059-1061`) and `updateEntry` matches (`:1126`).
-So a nanny who forgot Thursday and notices on Monday has **no path at all** —
-and if the week has been paid, the parent cannot reopen it for her either
+Found while fixing D79. `createRetroactiveEntry` threw
+`TimeEntryNotEditableError('new', 'week_approved')`, so a nanny who forgot
+Thursday and noticed on Monday had **no path at all** — and if the week had
+been paid, the parent could not reopen it for her either
 (`timesheets_refuse_reopen_when_paid`).
 
-The refusal is probably correct and should stay: a clock-out is a fact the app
-watched happen, a retroactive add is a claim about the past, and on a signed
-week a claim about the past needs the other party. What is missing is a
-**route** out of the refusal rather than a dead end — the same
-`QueryNoteSheet` thread D79 wired for the extra-hours case would serve, with a
-"I need to add 3h on Thursday" prefix, letting the parent answer with a reopen
-on an unpaid week or an adjustment on a paid one.
+The original read was that the refusal was probably right and only a *route*
+out of it was missing. What was built splits the refusal by whether money has
+moved, because that is the line that actually matters:
+
+- **Approved, unpaid.** The nanny's add succeeds. The roll-up treats it exactly
+  like a clock-out into an approved week (D79 shape B): the week returns to
+  `submitted`, the snapshot is nulled, `previous_approval` keeps the receipt,
+  and the parent gets `timesheet_submitted` titled "Week needs approval
+  again". The consequence is stated BEFORE submit, in the add-hours sheet's
+  week note, not in a toast and not in a response flag.
+- **Approved and paid.** The nanny's add is refused: 409,
+  `TIME_ENTRY_NOT_EDITABLE`, `editableReason: 'week_paid'`. The sheet keeps
+  everything she typed and offers "Send to {family}", which closes the sheet
+  and opens the week thread (`QueryNoteSheet`) with her details prefilled. She
+  states a fact; the parent answers with a reopen (unpaid) or an adjustment
+  (paid). Paid means "has any payment row", the same predicate on server and
+  client.
+- **A parent can add hours for the nanny**, on any week:
+  `POST /v1/households/:householdId/time-entries`. `carer_id` must be an
+  active nanny of that household and every guard of the nanny path applies
+  against her, except approval and payment state. On a paid week the approval
+  and payments stand and the D79 changed-after-payment flag shows the
+  difference. The nanny gets `hours_added_by_parent`.
+- **Provenance.** Three nullable columns on `time_entries` — `added_by_role`
+  (`carer` | `parent`), `added_by_user_id`, `added_by_display_name` — stamped
+  on insert by the one `writeAddedEntry` path behind both add routes, never
+  rewritten. Both roles see "Added later" / "Added by {name}" / "Added by
+  you" on the row, alongside "Edited". The D79 changed-after-approval and
+  changed-after-payment copy forks so neither side is ever told the nanny
+  logged hours a parent added. An added entry also stops a week reading as
+  "Nothing unusual".
+- **Finding the hours.** The nanny's Hours week shows past confirmed or
+  completed shifts on a day with no live entry as "not logged yet" rows, plus
+  a standing "Add hours you worked" action; a parent's approve dialog states,
+  without blocking, when a scheduled shift in the week has no hours. A nanny
+  also gets one `missed_hours_reminder` push per missed shift.
+
+**Accepted limits, recorded so they read as decisions.**
+
+- *The payment race on the nanny path.* The paid-week refusal is a pre-read.
+  A payment committing between that read and the roll-up lets the add land on a
+  paid week; the roll-up then keeps the approval and raises the
+  changed-after-payment flag, so money stays right and the parent sees the
+  difference. Documented in code with a `ponytail:` comment, with the airtight
+  upgrade (a guarded insert batched with the roll-up) noted there.
+- *Entries created before this change carry no "added" label.* There is no
+  backfill: the columns are added and nothing else, because a bulk `UPDATE` on
+  `time_entries` would fire the `updated_at` trigger and brand every row
+  "Edited" (GOLDEN-FIXES #61).
+
+Not built: no `week_reopened` response flag, no separate "week reopened by
+added hours" push (the existing `timesheet_submitted` carries it), no
+backfill.
+
+**Open follow-on:** D83.
 
 ## D80 — `text-destructive` on a destructive action — NOT A DEFECT (would red the build)
 
@@ -2805,3 +2852,26 @@ the job's row so the two can never double-write, and leave the job in place as
 the backstop for clashes created before the synchronous path existed. Do not
 "fix" it by having the client detect the clash — it cannot see the other
 household, and that is the guarantee, not an oversight.
+
+## D83 — A parent cannot correct an entry they added; on a paid week nobody can
+
+**Status:** OPEN · **Severity:** low-medium — a wrong add is permanent on a paid week
+
+Found in D79a's plan review. A parent's add (`POST /v1/households/:householdId/time-entries`)
+creates an entry the parent has no route to change: `PATCH` and `DELETE` on
+`/time-entries/:id` belong to the nanny. The nanny can edit or void a
+parent-added entry only while the week is **unapproved**. Once the week is
+approved, `updateEntry` and `voidEntry` refuse with `week_approved`; and on a
+**paid** week it cannot be edited, voided or reopened by anyone
+(`timesheets_refuse_reopen_when_paid`). A parent who adds the wrong day, or the
+wrong length, to a paid week has made a permanent record.
+
+**Mitigations today.** The add-hours sheet warns before submit that on a paid
+week the hours "can't be edited afterwards". For a wrong figure that has
+already landed, the manual pay adjustment is the only settlement path, and it
+corrects the money, not the record.
+
+**The shape of a fix, when it is taken.** A parent-side void for an entry that
+parent added, on any week, with the same changed-after-payment flag on a paid
+week. It needs a deliberate answer to whether a parent may void a nanny's
+hours at all; a parent-added-only rule keeps that line where it is.

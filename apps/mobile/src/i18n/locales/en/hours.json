@@ -49,19 +49,29 @@
     "flagPlaceholder": "e.g. Thursday should be 6 hours, not 4",
     "flagSubmit": "Send",
     "flagPaymentPrefix": "About the {{amount}} paid on {{date}}: ",
-    "flagExtraHoursPrefix": "About the {{hours}} I logged on {{date}}, after this week was settled: "
+    "flagExtraHoursPrefix": "About the {{hours}} I logged on {{date}}, after this week was settled: ",
+    "askToAddTitle": "Ask about these hours",
+    "askToAddPrefill": "I worked {{date}}, {{range}}, but it isn't logged. Can you add it?",
+    "flagExtraHoursPrefixAddedBy": "About the {{hours}} {{adder}} added on {{date}}: "
   },
   "flaggedCheckEntry": "Check this entry",
   "flaggedTitle": "Unusual entry",
   "flaggedDescription": "This entry has zero duration — usually from an accidental clock-in and clock-out. This week has already been approved, so ask your household to query it if it needs correcting.",
   "flaggedDismiss": "Got it",
   "noHoursLogged": "No hours logged",
+  "addedLaterMarker": "Added later",
+  "addedByYouMarker": "Added by you",
+  "addedByMarker": "Added by {{name}}",
+  "addHoursFor": "Add hours for {{name}}",
+  "unloggedShiftA11y": "Add hours for {{day}}, {{range}}",
   "daySummaryEntries_one": "{{count}} entry",
   "daySummaryEntries_other": "{{count}} entries",
   "daySummaryVoided_one": "{{count}} voided, not counted",
   "daySummaryVoided_other": "{{count}} voided, not counted",
   "daySummaryEdited_one": "{{count}} edited",
   "daySummaryEdited_other": "{{count}} edited",
+  "daySummaryAdded_one": "{{count}} added later",
+  "daySummaryAdded_other": "{{count}} added later",
   "notYet": "Not yet",
   "todayMarker": "Today",
   "emptyWeek": "No hours logged this week yet.",
@@ -154,7 +164,9 @@
     "bodyAdjustmentDeducted": "For {{range}}, after taking off {{adjustment}}. Approving locks both figures — if hours change later, the week reopens and the total is worked out again.",
     "cancel": "Not yet",
     "confirm": "Approve the week",
-    "supersedes": "The {{amount}} you approved on {{date}} is included in this total."
+    "supersedes": "The {{amount}} you approved on {{date}} is included in this total.",
+    "unloggedShifts_one": "{{name}} has no hours logged for the shift on {{days}}.",
+    "unloggedShifts_other": "{{name}} has no hours logged for the shifts on {{days}}."
   },
   "reopenWeek": "Reopen the week",
   "reopenDialogTitle": "Reopen {{range}}?",
@@ -177,7 +189,13 @@
     "changedDetailLower": "The approved total was {{approvedAmount}}. This week now comes to {{newAmount}}. The approved total and the payments on it stay as they are.",
     "changedHeadlineNanny": "You logged {{hours}} on {{date}}, after this week was paid.",
     "changedHeadlineNannyUnpriced": "You logged more hours on {{date}}, after this week was paid.",
-    "changedDetailNanny": "The approved total was worked out before them, so these hours are still to be settled. {{household}} can see them."
+    "changedDetailNanny": "The approved total was worked out before them, so these hours are still to be settled. {{household}} can see them.",
+    "changedHeadlineAddedByYou": "You added more hours after this week was paid.",
+    "changedHeadlineAddedBy": "{{adder}} added more hours after this week was paid.",
+    "changedDetailUnpricedAddedByYou": "You added more hours on {{date}}. We can't work out what they come to for this week, so the approved total was settled without them.",
+    "changedDetailUnpricedAddedBy": "{{adder}} added more hours on {{date}}. We can't work out what they come to for this week, so the approved total was settled without them.",
+    "changedHeadlineNannyAddedBy": "{{adder}} added {{hours}} on {{date}}, after this week was paid.",
+    "changedHeadlineNannyUnpricedAddedBy": "{{adder}} added more hours on {{date}}, after this week was paid."
   },
   "changedAfterApproval": {
     "headline": "You approved this week on {{approvedDate}}, then it changed.",
@@ -187,7 +205,11 @@
     "detailUnpriced": "You approved {{approvedAmount}} for {{approvedHours}}. {{name}} logged more hours on {{date}}, so the week needs approving again.",
     "detailLower": "You approved {{approvedAmount}} for {{approvedHours}}. It now comes to {{newAmount}} for {{newHours}}.",
     "headlineNanny": "{{household}} approved this week on {{approvedDate}}, then the hours changed.",
-    "detailNanny": "It's being worked out again — nothing you logged has been removed."
+    "detailNanny": "It's being worked out again — nothing you logged has been removed.",
+    "detailAddedByYou": "You added {{addedHours}} on {{date}}. That's {{delta}} more than the {{approvedAmount}} you approved for {{approvedHours}}. Approving again confirms {{newAmount}} for the whole week — it doesn't take anything away.",
+    "detailAddedBy": "{{adder}} added {{addedHours}} on {{date}}. That's {{delta}} more than the {{approvedAmount}} you approved for {{approvedHours}}. Approving again confirms {{newAmount}} for the whole week — it doesn't take anything away.",
+    "detailUnpricedAddedByYou": "You approved {{approvedAmount}} for {{approvedHours}}. You added more hours on {{date}}, so the week needs approving again.",
+    "detailUnpricedAddedBy": "You approved {{approvedAmount}} for {{approvedHours}}. {{adder}} added more hours on {{date}}, so the week needs approving again."
   },
   "widgets": {
     "title": "This week",

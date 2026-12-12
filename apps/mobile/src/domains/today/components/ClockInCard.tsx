@@ -38,7 +38,6 @@
  */
 
 import type { Shift } from '@steadily-nanny/shared-types/schemas/shift.schema';
-import type { TimeEntry } from '@steadily-nanny/shared-types/schemas/timesheet.schema';
 import { SCHEDULED_SHIFT_STATUSES } from '@steadily-nanny/shared-types/uncoveredCare';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
@@ -66,6 +65,7 @@ import {
 } from '@/src/domains/timesheet/utils/duration';
 import { computeWorkedMinutesFromInstants } from '@/src/domains/timesheet/utils/entryMinutes';
 import { describeTimeEntryWriteError } from '@/src/domains/timesheet/utils/timeEntryWriteError';
+import { unloggedShifts } from '@/src/domains/timesheet/utils/unloggedShifts';
 import { getWeekStartISO } from '@/src/domains/timesheet/utils/week';
 import { isOptimisticTimeEntry } from '@/src/hooks/mutations/timeEntryMutationUtils';
 import { useClockIn } from '@/src/hooks/mutations/useClockIn';
@@ -180,31 +180,6 @@ function formatShiftMetaLine(parts: {
     (segment): segment is string => Boolean(segment?.trim())
   );
   return segments.length > 0 ? segments.join(' · ') : null;
-}
-
-/**
- * Whether any of today's own entries overlaps `shift`'s window at all —
- * shift-scoped on purpose. A day-level "did she log anything today" check
- * would hide a missed MORNING shift the instant she clocks in for an
- * unrelated EVENING one the same day, which is the exact bug this exists to
- * avoid. A still-running entry (no `clock_out_at`) counts through to now.
- */
-function shiftIsCovered(
-  shift: Pick<Shift, 'starts_at' | 'ends_at'>,
-  entries: readonly Pick<TimeEntry, 'clock_in_at' | 'clock_out_at'>[]
-): boolean {
-  const shiftStart = new Date(shift.starts_at).getTime();
-  const shiftEnd = new Date(shift.ends_at).getTime();
-  return entries.some(e => {
-    // No clock-in means she never logged work — must not count as covering
-    // a shift (null would coerce to epoch via `new Date` and mask everything).
-    if (e.clock_in_at === null) return false;
-    const entryStart = new Date(e.clock_in_at).getTime();
-    const entryEnd = e.clock_out_at
-      ? new Date(e.clock_out_at).getTime()
-      : Date.now();
-    return entryStart < shiftEnd && entryEnd > shiftStart;
-  });
 }
 
 type OffClockShiftState =
@@ -340,20 +315,17 @@ export function ClockInCard({
   // specifically — see `shiftIsCovered`. Rendered as its own row beneath
   // the clock-in card (never as the card hero): without this detection, an
   // upcoming later shift the same day would hide the missed one entirely.
-  const missedShift = useMemo(() => {
-    const now = Date.now();
-    return (shifts.data ?? [])
-      .filter(
-        s =>
-          s.local_date === today &&
-          s.carer_id === currentUserId &&
-          SCHEDULED_STATUS_SET.has(s.status) &&
-          new Date(s.ends_at).getTime() <= now &&
-          !shiftIsCovered(s, todaysEntries)
-      )
-      .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
-      .at(-1);
-  }, [shifts.data, today, currentUserId, todaysEntries]);
+  const missedShift = useMemo(
+    () =>
+      unloggedShifts(
+        (shifts.data ?? []).filter(s => s.local_date === today),
+        todaysEntries,
+        currentUserId ?? '',
+        Date.now(),
+        SCHEDULED_SHIFT_STATUSES
+      ).at(-1),
+    [shifts.data, today, currentUserId, todaysEntries]
+  );
 
   // CURRENT or NEXT scheduled shift only — never a past ended one. A missed
   // past shift has its own row; folding it into this pick put the wrong

@@ -45,6 +45,15 @@ const hoursHref: NotificationRouteResolver = data =>
     timesheetId: asString(data.timesheetId),
   });
 
+/** Hours deep link that also names the shift to open the add-hours sheet for. */
+const missedHoursHref: NotificationRouteResolver = data =>
+  appendQuery('/(private)/(tabs)/hours', {
+    householdId: asString(data.householdId),
+    weekStart: asString(data.weekStart),
+    shiftId: asString(data.shiftId),
+    localDate: asString(data.localDate),
+  });
+
 /**
  * Exported so `inboxItemCopy.ts`'s `hrefForItem` can reuse it directly —
  * inbox and push must land on the byte-identical shift-detail destination.
@@ -118,6 +127,8 @@ export const NOTIFICATION_ROUTE_MAP: NotificationRouteMap &
   [PUSH_NOTIFICATION_TYPES.CLOCK_OUT_REMINDER]: () => '/(private)/(tabs)/home',
 
   [PUSH_NOTIFICATION_TYPES.TIMESHEET_SUBMITTED]: hoursHref,
+  [PUSH_NOTIFICATION_TYPES.MISSED_HOURS_REMINDER]: missedHoursHref,
+  [PUSH_NOTIFICATION_TYPES.HOURS_ADDED_BY_PARENT]: hoursHref,
   [PUSH_NOTIFICATION_TYPES.TIMESHEET_QUERIED]: hoursHref,
   [PUSH_NOTIFICATION_TYPES.TIMESHEET_REOPENED]: hoursHref,
   [PUSH_NOTIFICATION_TYPES.TIMESHEET_APPROVED]: hoursHref,

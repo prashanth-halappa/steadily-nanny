@@ -15,6 +15,8 @@
   "notHouseholdOwner": "Solo el dueño del hogar puede hacer esto — tu hogar está configurado para cambios solo del dueño.",
   "alreadyClockedIn": "Ya has fichado la entrada en otro turno. Ficha la salida primero.",
   "termsNotAgreed": "Podrás fichar cuando se acuerden las condiciones.",
+  "termsNotAgreedForCarer": "Las horas se pueden añadir cuando se acuerden las condiciones de pago.",
+  "entryOverlapsForCarer": "Esas horas no se pueden añadir aquí. Pide a {{name}} que las añada.",
   "payNotSetUp": "Esta semana no se puede aprobar hasta que una tarifa de pago la cubra.",
   "payCurrencyChanged": "Esta semana incluye un cambio de moneda, así que no se puede aprobar como un solo total.",
   "timesheetCarerRemoved": "Esta semana no tiene importe de pago, así que no se puede aprobar.",
@@ -54,6 +56,7 @@
     }
   },
   "entryNotEditableApproved": "Esta semana está aprobada, así que sus horas están cerradas. Pide a tu familia que la reabra si algo no cuadra.",
+  "entryNotEditablePaid": "Esta semana ya está pagada, así que aquí no se pueden añadir horas. Envía los detalles a tu familia.",
   "entryNotEditableCancelled": "Esto es el pago de un turno cancelado, no horas que trabajaste. Para cambiarlo hay que cambiar el turno.",
   "clockInChangesWeek": "La entrada tiene que estar en la misma semana que la salida. Añade esto como dos registros, uno por semana.",
   "clockCrossesWeek": "Estas horas pasan a la semana siguiente. Añádelas como dos registros, uno por semana.",

@@ -29,6 +29,18 @@ export type TimeEntryKind =
   (typeof TIME_ENTRY_KINDS)[keyof typeof TIME_ENTRY_KINDS];
 
 /**
+ * time_entries.added_by_role — who put a row there when it did NOT come from a
+ * live clock-in. Enforced here and in the service only: no DB CHECK (adding one
+ * on SQLite rebuilds the table and drops its triggers).
+ */
+export const TIME_ENTRY_ADDED_BY_ROLES = {
+  CARER: 'carer',
+  PARENT: 'parent',
+} as const;
+export type TimeEntryAddedByRole =
+  (typeof TIME_ENTRY_ADDED_BY_ROLES)[keyof typeof TIME_ENTRY_ADDED_BY_ROLES];
+
+/**
  * time_entries.status
  *
  * `voided` is a SOFT DELETE (069): the carer withdrew an entry that should
@@ -162,6 +174,17 @@ export const TimeEntrySchema = z.object({
   // one the app never watched.
   observed_clock_in_at: z.iso.datetime({ offset: true }).nullable().optional(),
   observed_clock_out_at: z.iso.datetime({ offset: true }).nullable().optional(),
+  // Provenance: who ADDED this row after the fact (nanny retro entry, or a
+  // parent adding hours for her). Null = a live clock-in, a cancellation-pay
+  // row, or a legacy row we could not classify — no label either way.
+  // Optional AND nullable: optional for an older API, null for the above.
+  // `added_by_display_name` is a snapshot at insert, like `carer_display_name`.
+  added_by_role: z
+    .enum(Object.values(TIME_ENTRY_ADDED_BY_ROLES))
+    .nullable()
+    .optional(),
+  added_by_user_id: z.uuid().nullable().optional(),
+  added_by_display_name: z.string().nullable().optional(),
   break_minutes: z.int().min(0),
   // For worked rows: frozen at clock-out, informational — must not drift if
   // the shift is later edited. For `cancellation_paid` rows it is the
@@ -249,6 +272,20 @@ export const CreateRetroactiveTimeEntrySchema = z.object({
   shift_id: z.uuid().optional(),
 });
 
+/**
+ * POST /households/:householdId/time-entries body — a parent adds hours for a
+ * nanny. The household comes from the path, never the body. Responds
+ * `{ time_entry }`, like the nanny's retroactive add.
+ */
+export const CreateTimeEntryForCarerSchema = z.object({
+  carer_id: z.uuid(),
+  clock_in_at: z.iso.datetime({ offset: true }),
+  clock_out_at: z.iso.datetime({ offset: true }),
+  break_minutes: z.int().min(0).optional(),
+  note: z.string().optional(),
+  shift_id: z.uuid().optional(),
+});
+
 /** List response envelope. */
 export const TimeEntryListResponseSchema = z.object({
   time_entries: z.array(TimeEntrySchema),
@@ -260,6 +297,9 @@ export type ClockOutInput = z.infer<typeof ClockOutSchema>;
 export type UpdateTimeEntryInput = z.infer<typeof UpdateTimeEntrySchema>;
 export type CreateRetroactiveTimeEntryInput = z.infer<
   typeof CreateRetroactiveTimeEntrySchema
+>;
+export type CreateTimeEntryForCarerInput = z.infer<
+  typeof CreateTimeEntryForCarerSchema
 >;
 export type TimeEntryListResponse = z.infer<typeof TimeEntryListResponseSchema>;
 

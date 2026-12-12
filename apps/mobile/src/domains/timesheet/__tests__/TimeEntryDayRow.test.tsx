@@ -947,3 +947,82 @@ describe('TimeEntryDayRow — the busy day collapses', () => {
     expect(collapsible.getByTestId('hours-day-chevron')).toBeTruthy();
   });
 });
+
+describe('TimeEntryDayRow — provenance count and unlogged shifts', () => {
+  const shift = (id: string, from: string, to: string) =>
+    ({
+      id,
+      carer_id: 'carer-1',
+      status: 'confirmed',
+      local_date: '2026-07-30',
+      starts_at: `2026-07-30T${from}:00.000Z`,
+      ends_at: `2026-07-30T${to}:00.000Z`,
+    }) as unknown as import('@steadily-nanny/shared-types/schemas/shift.schema').Shift;
+  const am = shift('s-am', '08:00', '12:00');
+  const pm = shift('s-pm', '13:00', '17:00');
+
+  function renderEmpty(extra: Record<string, unknown>) {
+    return render(
+      <TimeEntryDayRow
+        date="2026-07-30"
+        entries={[]}
+        nowMs={NOW_MS}
+        timeZone="Europe/London"
+        {...extra}
+      />
+    );
+  }
+
+  it('collapsed summary includes the added-later count', () => {
+    const entries = ['e1', 'e2', 'e3'].map((id, i) =>
+      makeEntry({
+        id,
+        clock_out_at: `2026-08-01T${String(9 + i).padStart(2, '0')}:58:00.000Z`,
+        ...(i < 2 ? { added_by_role: 'carer' as const } : {}),
+      })
+    );
+    const { getByTestId } = render(
+      <TimeEntryDayRow
+        date="2026-08-01"
+        entries={entries}
+        nowMs={NOW_MS}
+        timeZone="Europe/London"
+      />
+    );
+    expect(getByTestId('hours-day-summary').props.children).toBe(
+      'daySummaryEntries · daySummaryAdded'
+    );
+  });
+
+  it('renders one pressable line per unlogged shift, calling onAddHours(shift)', () => {
+    const onAddHours = mock(() => {});
+    const { getByTestId, queryByText } = renderEmpty({
+      unloggedShifts: [am, pm],
+      onAddHours,
+    });
+    expect(queryByText('noHoursLogged')).toBeNull();
+    const line = getByTestId('hours-unlogged-shift-s-pm');
+    expect(line.props.accessibilityRole).toBe('button');
+    fireEvent.press(line);
+    expect(onAddHours).toHaveBeenCalledWith(pm);
+    expect(getByTestId('hours-unlogged-shift-s-am')).toBeTruthy();
+  });
+
+  it('unlogged line carries the a11y label', () => {
+    const { getByTestId } = renderEmpty({
+      unloggedShifts: [am],
+      onAddHours: () => {},
+    });
+    expect(
+      getByTestId('hours-unlogged-shift-s-am').props.accessibilityLabel
+    ).toBe('unloggedShiftA11y');
+  });
+
+  it('keeps the muted no-hours line when onAddHours is absent or the list is empty', () => {
+    const a = renderEmpty({ unloggedShifts: [am] });
+    expect(a.getByText('noHoursLogged')).toBeTruthy();
+    expect(a.queryByTestId('hours-unlogged-shift-s-am')).toBeNull();
+    const b = renderEmpty({ unloggedShifts: [], onAddHours: () => {} });
+    expect(b.getByText('noHoursLogged')).toBeTruthy();
+  });
+});

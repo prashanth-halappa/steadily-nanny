@@ -15,6 +15,8 @@
   "notHouseholdOwner": "Only the household owner can do this — your household is set to owner-only changes.",
   "alreadyClockedIn": "You're already clocked in on another shift. Clock out of it first.",
   "termsNotAgreed": "Clock-in opens when terms are agreed.",
+  "termsNotAgreedForCarer": "Hours can be added once pay terms are agreed.",
+  "entryOverlapsForCarer": "Those times can't be added here. Ask {{name}} to add them.",
   "payNotSetUp": "This week can't be approved until a pay rate covers it.",
   "payCurrencyChanged": "This week spans a currency change, so it can't be approved as one total.",
   "timesheetCarerRemoved": "This week has no pay figure, so it can't be approved.",
@@ -54,6 +56,7 @@
     }
   },
   "entryNotEditableApproved": "This week is approved, so its hours are settled. Ask your family to reopen it if something's wrong.",
+  "entryNotEditablePaid": "This week is already paid, so hours can't be added to it here. Send the details to your family instead.",
   "entryNotEditableCancelled": "This is pay for a cancelled shift, not hours you worked. Changing it means changing the shift.",
   "clockInChangesWeek": "The start has to be in the same week as the finish. Add this as two entries, one for each week.",
   "clockCrossesWeek": "These hours cross into the next week. Add them as two entries, one for each week.",

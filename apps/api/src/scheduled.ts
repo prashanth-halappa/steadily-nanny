@@ -44,6 +44,10 @@ export const CRON_JOBS: Record<
   },
   '50 * * * *': { name: 'no-show-digest', job: JobController.runNoShowDigest },
   '15 6 * * *': { name: 'job-health', job: JobController.runJobHealth },
+  '17 * * * *': {
+    name: 'missed-hours-nudge',
+    job: JobController.runMissedHoursNudge,
+  },
   // Minutes 1,6,…,56 — shares a minute with no other job.
   '1-56/5 * * * *': {
     name: 'live-activity',

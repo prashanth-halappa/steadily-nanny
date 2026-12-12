@@ -68,6 +68,12 @@ describe('NotificationPrefsScreen', () => {
     expect(source).toContain("shift_no_show_digest: 'schedule'");
   });
 
+  // Forgotten clock-in recovery: both pushes are about her hours.
+  it('groups the missed-hours types under Hours and pay', () => {
+    expect(source).toContain("missed_hours_reminder: 'hoursAndPay'");
+    expect(source).toContain("hours_added_by_parent: 'hoursAndPay'");
+  });
+
   // 3-T1 / §1.3 N3-N4: the week thread's two pushes are about money, and
   // they belong with the rest of the hours-and-pay leg. §1.5b's five-group
   // split is a later slice's job, not a reason to park these anywhere else.

@@ -216,6 +216,58 @@ describe('timeEntryApi.createRetroactiveEntry', () => {
   });
 });
 
+describe('timeEntryApi.createForCarer', () => {
+  const CARER_ID = '33333333-3333-4333-8333-333333333333';
+  const HOUSEHOLD_ID = '22222222-2222-4222-8222-222222222222';
+
+  it('POSTs to /households/:id/time-entries with the validated body', async () => {
+    apiClient.post.mockResolvedValue({
+      data: { data: { time_entry: { ...validEntry, status: 'submitted' } } },
+    });
+
+    const result = await timeEntryApi.createForCarer(HOUSEHOLD_ID, {
+      carer_id: CARER_ID,
+      clock_in_at: '2026-08-01T07:00:00.000Z',
+      clock_out_at: '2026-08-01T15:00:00.000Z',
+      note: 'Forgot to clock in',
+    });
+
+    expect(apiClient.post).toHaveBeenCalledWith(
+      `/v1/households/${HOUSEHOLD_ID}/time-entries`,
+      {
+        carer_id: CARER_ID,
+        clock_in_at: '2026-08-01T07:00:00.000Z',
+        clock_out_at: '2026-08-01T15:00:00.000Z',
+        note: 'Forgot to clock in',
+      }
+    );
+    expect(result.status).toBe('submitted');
+  });
+
+  it('rejects an input without carer_id before calling the API', async () => {
+    await expect(
+      timeEntryApi.createForCarer(HOUSEHOLD_ID, {
+        clock_in_at: '2026-08-01T07:00:00.000Z',
+        clock_out_at: '2026-08-01T15:00:00.000Z',
+      })
+    ).rejects.toThrow();
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
+
+  it('throws when the response fails validation', async () => {
+    apiClient.post.mockResolvedValue({
+      data: { data: { time_entry: { status: 'nope' } } },
+    });
+    await expect(
+      timeEntryApi.createForCarer(HOUSEHOLD_ID, {
+        carer_id: CARER_ID,
+        clock_in_at: '2026-08-01T07:00:00.000Z',
+        clock_out_at: '2026-08-01T15:00:00.000Z',
+      })
+    ).rejects.toThrow();
+  });
+});
+
 describe('timeEntryApi.listForWeek', () => {
   it('GETs the household week with the week_start query param', async () => {
     apiClient.get.mockResolvedValue({

@@ -235,6 +235,49 @@ describe('rollUpIntoTimesheet — TIMESHEET_SUBMITTED push on the way INTO submi
     });
   });
 
+  it("an APPROVED week demoted to submitted says 'Week needs approval again'", async () => {
+    const { svc, push } = makeService({
+      timesheetRepo: makeTimesheetRepo({
+        findByWeek: mock(async () => ({
+          ...submittedTimesheet,
+          id: 'ts-approved',
+          status: 'approved',
+        })),
+      }),
+    });
+
+    await clockOut(svc);
+
+    expect(push.notifyHouseholdParents).toHaveBeenCalledWith('h1', {
+      title: 'Week needs approval again',
+      body: 'Nia Rowe logged more hours on a week you approved.',
+      data: {
+        type: PUSH_NOTIFICATION_TYPES.TIMESHEET_SUBMITTED,
+        householdId: 'h1',
+        weekStart: '2026-08-03',
+        timesheetId: 'ts-approved',
+      },
+    });
+  });
+
+  it("a QUERIED week returning to submitted keeps 'Hours submitted'", async () => {
+    const { svc, push } = makeService({
+      timesheetRepo: makeTimesheetRepo({
+        findByWeek: mock(async () => ({
+          ...submittedTimesheet,
+          status: 'queried',
+        })),
+      }),
+    });
+
+    await clockOut(svc);
+
+    expect(push.notifyHouseholdParents.mock.calls[0]?.[1]).toMatchObject({
+      title: 'Hours submitted',
+      body: 'Nia Rowe logged hours for this week.',
+    });
+  });
+
   it('fires when a roll-up moves an OPEN week to submitted', async () => {
     const { svc, push } = makeService({
       timesheetRepo: makeTimesheetRepo({

@@ -142,6 +142,13 @@ export const PUSH_NOTIFICATION_TYPES = {
   // jobs/noShowDigestJob.ts.
   SHIFT_NO_SHOW_DIGEST: 'shift_no_show_digest',
 
+  // Forgotten clock-in recovery. Both go to the nanny, neither is quiet-hours
+  // exempt. `missed_hours_reminder`: one push per shift that ended with no
+  // hours logged (jobs/missedHoursNudgeJob.ts). `hours_added_by_parent`: a
+  // parent added hours on her behalf.
+  MISSED_HOURS_REMINDER: 'missed_hours_reminder',
+  HOURS_ADDED_BY_PARENT: 'hours_added_by_parent',
+
   // 3-T3 / D-22 + D-47, matrix rows N8-N10
   // (docs/design/attention-and-notifications.md §1.3).
   //
@@ -349,6 +356,8 @@ export const PUSH_TYPE_AUDIENCE: Record<PushNotificationType, PushAudience> = {
   [PUSH_NOTIFICATION_TYPES.SHIFT_NEEDS_RECONFIRM]: 'carer',
   [PUSH_NOTIFICATION_TYPES.SHIFT_NO_SHOW]: 'parent',
   [PUSH_NOTIFICATION_TYPES.SHIFT_NO_SHOW_DIGEST]: 'parent',
+  [PUSH_NOTIFICATION_TYPES.MISSED_HOURS_REMINDER]: 'carer',
+  [PUSH_NOTIFICATION_TYPES.HOURS_ADDED_BY_PARENT]: 'carer',
   // 3-T3: all three are the parent's alarm coming back — the person who
   // asked is the person owed the answer.
   [PUSH_NOTIFICATION_TYPES.COVER_ASK_EXPIRED]: 'parent',

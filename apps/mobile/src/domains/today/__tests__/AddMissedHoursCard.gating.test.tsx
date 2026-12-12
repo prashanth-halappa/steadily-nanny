@@ -6,6 +6,7 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -132,7 +133,11 @@ beforeEach(() => {
 });
 
 describe('AddMissedHoursCard gating', () => {
+  afterEach(() => setSystemTime(new Date('2026-08-06T12:00:00.000Z')));
+
   it('renders the CTA when a covering shift day has no time entry', () => {
+    // The 09:00-17:00 shift must have ENDED (MASTER R8).
+    setSystemTime(new Date('2026-08-06T18:00:00.000Z'));
     const { getByTestId } = render(
       <AddMissedHoursCard
         householdId={HOUSEHOLD_ID}
@@ -193,5 +198,24 @@ describe('AddMissedHoursCard gating', () => {
       />
     );
     expect(queryByTestId('today-missed-hours-cta')).toBeNull();
+  });
+
+  const renderCard = () =>
+    render(
+      <AddMissedHoursCard
+        householdId={HOUSEHOLD_ID}
+        timeZone={TIME_ZONE}
+        weekStartsOn={1}
+      />
+    );
+
+  it('renders nothing when the only unlogged shift this week has not ended yet', () => {
+    setSystemTime(new Date('2026-08-06T12:00:00.000Z')); // mid-shift
+    expect(renderCard().queryByTestId('today-missed-hours-cta')).toBeNull();
+  });
+
+  it('renders the CTA once that shift has ended', () => {
+    setSystemTime(new Date('2026-08-06T17:00:00.000Z'));
+    expect(renderCard().getByTestId('today-missed-hours-cta')).toBeTruthy();
   });
 });

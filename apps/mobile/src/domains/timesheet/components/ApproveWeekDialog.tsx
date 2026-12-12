@@ -83,6 +83,10 @@ interface ApproveWeekDialogProps {
    * was lost. `null` on a week being approved for the first time, and on one
    * whose receipt carries no figures to name. */
   supersedesLine?: string | null;
+  /** Already-formatted "{{name}} has no hours logged for the shift on …".
+   * A statement of fact under the body, never a gate: confirm stays enabled.
+   * Passed only when the caller can stand behind the claim; otherwise null. */
+  unloggedShiftsLine?: string | null;
 }
 
 export function ApproveWeekDialog({
@@ -100,6 +104,7 @@ export function ApproveWeekDialog({
   nothingUnusual = null,
   structureLine = null,
   supersedesLine = null,
+  unloggedShiftsLine = null,
 }: ApproveWeekDialogProps) {
   const { t } = useTranslation('hours');
 
@@ -156,6 +161,14 @@ export function ApproveWeekDialog({
               className="text-muted-foreground"
             >
               {structureLine}
+            </Small>
+          ) : null}
+          {unloggedShiftsLine ? (
+            <Small
+              testID="hours-approve-dialog-unlogged"
+              className="text-muted-strong"
+            >
+              {unloggedShiftsLine}
             </Small>
           ) : null}
         </AlertDialogHeader>

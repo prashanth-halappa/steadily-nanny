@@ -23,6 +23,7 @@ mock.module('expo-crypto', () => ({
 let buildOptimisticRunningEntry: typeof import('../timeEntryMutationUtils').buildOptimisticRunningEntry;
 let isOptimisticTimeEntry: typeof import('../timeEntryMutationUtils').isOptimisticTimeEntry;
 let getTimeEntryEditErrorKey: typeof import('../timeEntryMutationUtils').getTimeEntryEditErrorKey;
+let isWeekPaidError: typeof import('../timeEntryMutationUtils').isWeekPaidError;
 
 beforeEach(async () => {
   randomUuidMock.mockClear();
@@ -30,6 +31,7 @@ beforeEach(async () => {
     buildOptimisticRunningEntry,
     isOptimisticTimeEntry,
     getTimeEntryEditErrorKey,
+    isWeekPaidError,
   } = await import('../timeEntryMutationUtils'));
 });
 
@@ -204,5 +206,68 @@ describe('getTimeEntryEditErrorKey', () => {
       getTimeEntryEditErrorKey(refusal(400, 'SOMETHING_ELSE'))
     ).toBeUndefined();
     expect(getTimeEntryEditErrorKey(new Error('boom'))).toBeUndefined();
+  });
+});
+
+describe('week_paid refusal (forgotten-hours recovery)', () => {
+  const body = (status: number, metadata: Record<string, string>) => ({
+    response: { status, data: { error: { metadata } } },
+  });
+  const paid = body(409, {
+    reason: 'TIME_ENTRY_NOT_EDITABLE',
+    editableReason: 'week_paid',
+  });
+
+  it('maps week_paid to its own sentence', () => {
+    expect(getTimeEntryEditErrorKey(paid)).toBe('errors:entryNotEditablePaid');
+  });
+
+  it('isWeekPaidError is true only for 409 + NOT_EDITABLE + week_paid', () => {
+    expect(isWeekPaidError(paid)).toBe(true);
+    expect(
+      isWeekPaidError(
+        body(409, {
+          reason: 'TIME_ENTRY_NOT_EDITABLE',
+          editableReason: 'week_approved',
+        })
+      )
+    ).toBe(false);
+    expect(
+      isWeekPaidError(
+        body(400, {
+          reason: 'TIME_ENTRY_NOT_EDITABLE',
+          editableReason: 'week_paid',
+        })
+      )
+    ).toBe(false);
+    expect(isWeekPaidError(body(409, { reason: 'TIME_ENTRY_OVERLAPS' }))).toBe(
+      false
+    );
+    expect(isWeekPaidError(null)).toBe(false);
+    expect(isWeekPaidError(new Error('x'))).toBe(false);
+  });
+
+  it('terms refusal reads as a parent sentence only when adding on behalf', () => {
+    const terms = body(409, { reason: 'TERMS_NOT_AGREED' });
+    expect(getTimeEntryEditErrorKey(terms)).toBe('errors:termsNotAgreed');
+    expect(getTimeEntryEditErrorKey(terms, { onBehalf: true })).toBe(
+      'errors:termsNotAgreedForCarer'
+    );
+  });
+
+  it('maps an overlap without times to entryOverlapsForCarer only on behalf', () => {
+    const bare = body(409, { reason: 'TIME_ENTRY_OVERLAPS' });
+    expect(getTimeEntryEditErrorKey(bare)).toBeUndefined();
+    expect(getTimeEntryEditErrorKey(bare, { onBehalf: true })).toBe(
+      'errors:entryOverlapsForCarer'
+    );
+    const withTimes = body(409, {
+      reason: 'TIME_ENTRY_OVERLAPS',
+      overlappingEntryId: 'e1',
+      overlappingClockInAt: '2026-08-05T08:00:00.000Z',
+    });
+    expect(
+      getTimeEntryEditErrorKey(withTimes, { onBehalf: true })
+    ).toBeUndefined();
   });
 });

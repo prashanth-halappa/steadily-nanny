@@ -41,6 +41,46 @@ describe('NOTIFICATION_ROUTE_MAP resolvers', () => {
     );
   });
 
+  // Forgotten clock-in recovery: the nudge opens the add-hours sheet for one
+  // shift, so it carries shiftId + localDate on top of the hours deep link.
+  it('routes missed_hours_reminder to Hours with shiftId and localDate', () => {
+    expect(
+      resolve(PUSH_NOTIFICATION_TYPES.MISSED_HOURS_REMINDER, {
+        householdId: 'hh-1',
+        weekStart: '2026-08-03',
+        shiftId: 'sh-1',
+        localDate: '2026-08-05',
+      })
+    ).toBe(
+      '/(private)/(tabs)/hours?householdId=hh-1&weekStart=2026-08-03&shiftId=sh-1&localDate=2026-08-05'
+    );
+  });
+
+  it('omits each missed_hours_reminder param that is absent from the payload', () => {
+    expect(
+      resolve(PUSH_NOTIFICATION_TYPES.MISSED_HOURS_REMINDER, {
+        householdId: 'hh-1',
+        shiftId: 'sh-1',
+      })
+    ).toBe('/(private)/(tabs)/hours?householdId=hh-1&shiftId=sh-1');
+    expect(resolve(PUSH_NOTIFICATION_TYPES.MISSED_HOURS_REMINDER, {})).toBe(
+      '/(private)/(tabs)/hours'
+    );
+  });
+
+  it('routes hours_added_by_parent to the plain Hours deep link', () => {
+    expect(
+      resolve(PUSH_NOTIFICATION_TYPES.HOURS_ADDED_BY_PARENT, {
+        householdId: 'hh-1',
+        weekStart: '2026-08-03',
+        timesheetId: 'ts-1',
+        timeEntryId: 'te-1',
+      })
+    ).toBe(
+      '/(private)/(tabs)/hours?householdId=hh-1&weekStart=2026-08-03&timesheetId=ts-1'
+    );
+  });
+
   it('routes timesheet pushes to Hours with payload ids', () => {
     const timesheetPayload = {
       householdId: 'hh-1',

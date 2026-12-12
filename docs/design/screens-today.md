@@ -265,6 +265,14 @@ composition: it labels them with one eyebrow and decides which a given viewer
 sees (her week is her pay → Hours; his is the plan → Schedule). The nanny-only
 children drop for a past member, for the same reason `ClockInCard` does.
 
+**The "Add hours you worked" prompt** (`AddMissedHoursCard`) reacts only to
+shifts that have **ended**; a shift later this week no longer raises it. The
+sheet behind it (`MissedHoursSheet`) is shared: Hours opens it prefilled from a
+"not logged yet" row or the standing action, and a parent opens it on the
+nanny's behalf. It accepts an overnight range: when the end is earlier than the
+start, a line under the times reads "Ends the next day" (the server still
+refuses a span over 16 hours or across a week boundary).
+
 **The two schedule-gap cards.** `WeeklyHoursNotSetCard` (parent) and
 `NoWeekYetCard` (nanny) are the two halves of one fact: terms are agreed and
 no usual week exists. Both live in `domains/schedule/components/`, both are

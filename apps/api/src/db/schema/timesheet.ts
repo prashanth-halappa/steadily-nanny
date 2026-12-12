@@ -106,6 +106,14 @@ export const timeEntries = sqliteTable(
     household_member_id: text(),
     observed_clock_in_at: text(),
     observed_clock_out_at: text(),
+    // Provenance of a row nobody clocked live (0005): 'carer' | 'parent',
+    // null for live clock-ins, cancellation pay and legacy rows. The enum is
+    // enforced in TS, never by a CHECK — adding one here makes drizzle-kit
+    // rebuild the table, which drops 0001_triggers.sql's triggers. No FK on
+    // the user id and the name is a snapshot, like carer_display_name.
+    added_by_role: text(),
+    added_by_user_id: text(),
+    added_by_display_name: text(),
   },
   t => [
     index('time_entries_carer_date_idx').on(t.carer_id, t.local_date),

@@ -29,16 +29,24 @@ type Bundle = { [key: string]: string | Bundle };
 let enHours: Bundle;
 let buildDemotedWeekChanged: typeof import('../components/ParentWeekView').buildDemotedWeekChanged;
 let buildPaidWeekChanged: typeof import('../components/ParentWeekView').buildPaidWeekChanged;
+let buildUnloggedShiftsLine: typeof import('../components/ParentWeekView').buildUnloggedShiftsLine;
 
 /** `t` as i18next actually behaves: resolve the dotted key, interpolate. */
 function translate(key: string, options?: Record<string, unknown>): string {
-  const raw = key
-    .split('.')
-    .reduce<string | Bundle | undefined>(
-      (node, part) =>
-        node && typeof node === 'object' ? node[part] : undefined,
-      enHours
-    );
+  const lookup = (k: string) =>
+    k
+      .split('.')
+      .reduce<string | Bundle | undefined>(
+        (node, part) =>
+          node && typeof node === 'object' ? node[part] : undefined,
+        enHours
+      );
+  // i18next's plural suffixes, for the keys that take a `count`.
+  const count = options?.count;
+  const raw =
+    typeof count === 'number' && typeof lookup(key) !== 'string'
+      ? lookup(`${key}_${count === 1 ? 'one' : 'other'}`)
+      : lookup(key);
   if (typeof raw !== 'string') {
     throw new Error(`hours:${key} is not a string in en/hours.json`);
   }
@@ -76,6 +84,7 @@ beforeAll(async () => {
   const mod = await import('../components/ParentWeekView');
   buildDemotedWeekChanged = mod.buildDemotedWeekChanged;
   buildPaidWeekChanged = mod.buildPaidWeekChanged;
+  buildUnloggedShiftsLine = mod.buildUnloggedShiftsLine;
 });
 
 describe('the demoted week — the approval was destroyed', () => {
@@ -199,5 +208,119 @@ describe('the approve dialog — the same fear, one screen later', () => {
     const everyString = JSON.stringify(enHours);
     expect(everyString).not.toContain('approval stays on the record');
     expect(everyString).not.toContain('replaces the total you approved');
+  });
+});
+
+/**
+ * MASTER V4 — a parent's add must never read as the nanny's. The builders
+ * fork on `addedBy` (from `lateEntriesAddedBy`); `null` keeps today's copy.
+ */
+describe('who added the late hours', () => {
+  const demoted = (
+    addedBy: { you: true } | { name: string } | null,
+    live: typeof LIVE | null = LIVE
+  ) =>
+    buildDemotedWeekChanged({
+      t: translate,
+      name: 'Amara',
+      date: '12 August',
+      approvedDate: '10 August',
+      previous: APPROVED,
+      live,
+      addedBy,
+    });
+  const paid = (
+    addedBy: { you: true } | { name: string } | null,
+    revised: typeof LIVE | null = LIVE
+  ) =>
+    buildPaidWeekChanged({
+      t: translate,
+      name: 'Amara',
+      date: '12 August',
+      frozen: FROZEN,
+      revised,
+      addedBy,
+    });
+
+  it('buildDemotedWeekChanged uses detailAddedByYou / detailUnpricedAddedByYou for the viewer', () => {
+    expect(demoted({ you: true }).detail).toBe(
+      "You added 8h 00m on 12 August. That's £70.00 more than the £236.12 you approved for 41h 00m. Approving again confirms £306.12 for the whole week — it doesn't take anything away."
+    );
+    expect(demoted({ you: true }, null).detail).toBe(
+      'You approved £236.12 for 41h 00m. You added more hours on 12 August, so the week needs approving again.'
+    );
+  });
+
+  it('buildDemotedWeekChanged names one other parent as {adder}', () => {
+    expect(demoted({ name: 'Sam' }).detail).toStartWith(
+      'Sam added 8h 00m on 12 August.'
+    );
+    expect(demoted({ name: 'Sam' }, null).detail).toBe(
+      'You approved £236.12 for 41h 00m. Sam added more hours on 12 August, so the week needs approving again.'
+    );
+  });
+
+  it('buildPaidWeekChanged uses changedHeadlineAddedByYou / changedDetailUnpricedAddedByYou likewise', () => {
+    expect(paid({ you: true }).headline).toBe(
+      'You added more hours after this week was paid.'
+    );
+    expect(paid({ you: true }, null).headline).toBe(
+      'You added more hours after this week was paid.'
+    );
+    expect(paid({ you: true }, null).detail).toBe(
+      "You added more hours on 12 August. We can't work out what they come to for this week, so the approved total was settled without them."
+    );
+    expect(paid({ name: 'Sam' }, null).headline).toBe(
+      'Sam added more hours after this week was paid.'
+    );
+    expect(paid({ name: 'Sam' }, null).detail).toStartWith(
+      'Sam added more hours on 12 August.'
+    );
+  });
+
+  it('keeps the existing {{name}} logged copy for mixed or nanny-only late entries', () => {
+    expect(demoted(null).detail).toStartWith('Amara logged 8h 00m');
+    expect(demoted(null, null).detail).toContain('Amara logged more hours');
+    expect(paid(null).headline).toBe(
+      'Amara logged more hours after this week was paid.'
+    );
+    expect(paid(null, null).detail).toStartWith('Amara logged more hours');
+  });
+});
+
+/** Section C — the approve dialog's "no hours for this shift" line. */
+describe('buildUnloggedShiftsLine', () => {
+  const dayLabel = (date: string) => `Day ${date}`;
+
+  it('is null when no day is missing hours', () => {
+    expect(
+      buildUnloggedShiftsLine({
+        t: translate,
+        name: 'Amara',
+        dates: [],
+        dayLabel,
+      })
+    ).toBeNull();
+  });
+
+  it('counts distinct days, in date order, joined with ", "', () => {
+    expect(
+      buildUnloggedShiftsLine({
+        t: translate,
+        name: 'Amara',
+        dates: ['2026-08-06', '2026-08-05', '2026-08-06'],
+        dayLabel,
+      })
+    ).toBe(
+      'Amara has no hours logged for the shifts on Day 2026-08-05, Day 2026-08-06.'
+    );
+    expect(
+      buildUnloggedShiftsLine({
+        t: translate,
+        name: 'Amara',
+        dates: ['2026-08-05'],
+        dayLabel,
+      })
+    ).toBe('Amara has no hours logged for the shift on Day 2026-08-05.');
   });
 });

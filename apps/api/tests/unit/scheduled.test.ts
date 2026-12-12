@@ -43,6 +43,7 @@ describe('scheduled', () => {
       '50 * * * *': 24,
       '15 6 * * *': 1,
       '1-56/5 * * * *': 288,
+      '17 * * * *': 24,
     };
     for (const expr of Object.keys(mod.CRON_JOBS)) {
       expect({ expr, n: ticksPerDay(expr) }).toEqual({
@@ -60,6 +61,17 @@ describe('scheduled', () => {
         e => e !== '1-56/5 * * * *' && mod.cronMatches(e, at)
       );
       expect({ m, others }).toEqual({ m, others: [] });
+    }
+  });
+
+  test('missed-hours-nudge is hourly at :17 and shares that minute with nothing', () => {
+    expect(mod.CRON_JOBS['17 * * * *']?.name).toBe('missed-hours-nudge');
+    for (let h = 0; h < 24; h++) {
+      const slot = new Date(Date.UTC(2026, 10, 22, h, 17));
+      const due = Object.keys(mod.CRON_JOBS).filter(e =>
+        mod.cronMatches(e, slot)
+      );
+      expect(due).toEqual(['17 * * * *']);
     }
   });
 

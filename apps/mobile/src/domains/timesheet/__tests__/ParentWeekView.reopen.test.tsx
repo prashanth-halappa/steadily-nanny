@@ -317,6 +317,11 @@ mock.module('@/src/api/endpoints/timeEntries', () => {
     timeEntryApi: { listForWeek: listEntriesMock },
   };
 });
+// P2-PARENT: the view reads the week's shifts. Mocked so no test reaches
+// axios; `[]` is a week with nothing scheduled.
+mock.module('@/src/api/endpoints/shifts', () => ({
+  shiftApi: { range: mock(() => Promise.resolve([])), getById: mock() },
+}));
 mock.module('@/src/api/endpoints/household', () => ({
   householdApi: { listMembers: listMembersMock },
 }));

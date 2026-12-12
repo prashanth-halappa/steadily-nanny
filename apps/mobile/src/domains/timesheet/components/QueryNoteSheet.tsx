@@ -13,7 +13,7 @@
  * GOLDEN: uses `BottomSheetBase`, never a bare RN Modal component directly
  * (GOLDEN-FIXES.md #1 — iOS modal-freeze).
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { BottomSheetBase } from '@/src/components/custom/BottomSheetBase';
 import { Button } from '@/src/components/ui/button';
@@ -41,6 +41,10 @@ interface QueryNoteSheetProps {
    * often explains it). Omitted entirely when the caller has nothing to
    * say here, so the nanny's flag entry point is unchanged. */
   beforeYouSend?: string;
+  /** Visible, editable starting text, applied each time the sheet opens
+   * (e.g. the paid-week "ask the family" details). Sending is enabled at
+   * once. The title is already the caller's, so no title prop is needed. */
+  initialNote?: string;
 }
 
 export function QueryNoteSheet({
@@ -56,14 +60,21 @@ export function QueryNoteSheet({
   testID = 'hours-query-sheet',
   submitError = null,
   beforeYouSend,
+  initialNote = '',
 }: QueryNoteSheetProps) {
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(initialNote);
+
+  // Reset on every open, not on submit: the caller closes the sheet only on
+  // success, so a failed send must leave her text in place.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on `visible` alone, so a caller re-render never clobbers what she has typed.
+  useEffect(() => {
+    if (visible) setNote(initialNote);
+  }, [visible]);
 
   const handleSubmit = () => {
     const trimmed = note.trim();
     if (!trimmed) return;
     onSubmit(trimmed);
-    setNote('');
   };
 
   return (

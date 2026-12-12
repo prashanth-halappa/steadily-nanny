@@ -3,8 +3,10 @@ import {
   ClockInSchema,
   ClockOutSchema,
   CreateRetroactiveTimeEntrySchema,
+  CreateTimeEntryForCarerSchema,
   QueryTimesheetSchema,
   ReopenTimesheetSchema,
+  TIME_ENTRY_ADDED_BY_ROLES,
   TIME_ENTRY_KINDS,
   TIME_ENTRY_STATUSES,
   TIMESHEET_STATUSES,
@@ -66,6 +68,53 @@ describe('timesheet.schema', () => {
       created_at: NOW,
       updated_at: NOW,
     };
+
+    it('accepts a row with no added_by_* keys (older API)', () => {
+      expect(TimeEntrySchema.safeParse(validEntry).success).toBe(true);
+    });
+
+    it('accepts added_by_* null (live clock-in / legacy row)', () => {
+      expect(
+        TimeEntrySchema.safeParse({
+          ...validEntry,
+          added_by_role: null,
+          added_by_user_id: null,
+          added_by_display_name: null,
+        }).success
+      ).toBe(true);
+    });
+
+    it("accepts added_by_role 'parent' with user id and name", () => {
+      const parsed = TimeEntrySchema.parse({
+        ...validEntry,
+        added_by_role: 'parent',
+        added_by_user_id: VALID_UUID,
+        added_by_display_name: 'Sam',
+      });
+      expect(parsed.added_by_role).toBe('parent');
+      expect(parsed.added_by_display_name).toBe('Sam');
+    });
+
+    it("rejects added_by_role 'nanny' and a non-uuid added_by_user_id", () => {
+      expect(
+        TimeEntrySchema.safeParse({ ...validEntry, added_by_role: 'nanny' })
+          .success
+      ).toBe(false);
+      expect(
+        TimeEntrySchema.safeParse({
+          ...validEntry,
+          added_by_role: 'parent',
+          added_by_user_id: 'not-a-uuid',
+        }).success
+      ).toBe(false);
+    });
+
+    it('TIME_ENTRY_ADDED_BY_ROLES is carer | parent', () => {
+      expect(Object.values(TIME_ENTRY_ADDED_BY_ROLES).sort()).toEqual([
+        'carer',
+        'parent',
+      ]);
+    });
 
     it('parses a valid time entry', () => {
       expect(TimeEntrySchema.safeParse(validEntry).success).toBe(true);
@@ -296,6 +345,38 @@ describe('timesheet.schema', () => {
           shift_id: VALID_UUID,
         }).success
       ).toBe(true);
+    });
+  });
+
+  describe('CreateTimeEntryForCarerSchema', () => {
+    const base = {
+      carer_id: VALID_UUID,
+      clock_in_at: NOW,
+      clock_out_at: LATER,
+    };
+
+    it('requires carer_id, clock_in_at and clock_out_at', () => {
+      expect(CreateTimeEntryForCarerSchema.safeParse(base).success).toBe(true);
+      const { carer_id: _c, ...noCarer } = base;
+      expect(CreateTimeEntryForCarerSchema.safeParse(noCarer).success).toBe(
+        false
+      );
+      const { clock_out_at: _o, ...noOut } = base;
+      expect(CreateTimeEntryForCarerSchema.safeParse(noOut).success).toBe(
+        false
+      );
+    });
+
+    it('accepts optional break_minutes, note and shift_id; household_id is not part of the body', () => {
+      expect(
+        CreateTimeEntryForCarerSchema.safeParse({
+          ...base,
+          break_minutes: 30,
+          note: 'Forgot to clock',
+          shift_id: VALID_UUID,
+        }).success
+      ).toBe(true);
+      expect('household_id' in CreateTimeEntryForCarerSchema.shape).toBe(false);
     });
   });
 });

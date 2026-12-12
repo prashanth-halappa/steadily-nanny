@@ -94,6 +94,24 @@ export class TimesheetController {
     }
   }
 
+  /** POST /households/:householdId/time-entries — a parent adds hours for the nanny. */
+  static async createEntryForCarer(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) {
+    try {
+      const time_entry = await timesheetCommandService.createEntryForCarer(
+        getAuthUserId(req),
+        req.params.householdId as string,
+        req.body
+      );
+      return sendSuccessResponse(res, 'Hours added', { time_entry }, 201);
+    } catch (error) {
+      return next(error);
+    }
+  }
+
   /** GET /time-entries/running — the caller's open entry, or null. */
   static async getRunning(req: Request, res: Response, next: NextFunction) {
     try {

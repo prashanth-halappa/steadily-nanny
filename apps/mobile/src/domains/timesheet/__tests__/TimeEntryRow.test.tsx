@@ -512,3 +512,47 @@ describe('TimeEntryRow — the flag is legible, not just coloured', () => {
     expect(queryByTestId(`hours-entry-flag-pill-${entry.id}`)).toBeNull();
   });
 });
+
+describe('TimeEntryRow — provenance marker', () => {
+  const late = { added_by_role: 'carer' as const };
+  const edited = { updated_at: '2026-08-02T09:00:00.000Z' };
+  const props = {
+    nowMs: NOW_MS,
+    timeZone: 'Europe/London',
+    dayDate: '2026-08-01',
+  };
+
+  it('renders hours-entry-added-<id> before the Edited marker when both apply', () => {
+    const entry = makeEntry({ ...late, ...edited });
+    const view = render(<TimeEntryRow entry={entry} {...props} />);
+    const added = view.getByTestId(`hours-entry-added-${entry.id}`);
+    expect(added.props.children).toBe('addedLaterMarker');
+    const tree = JSON.stringify(view.toJSON());
+    expect(tree.indexOf(`hours-entry-added-${entry.id}`)).toBeGreaterThan(-1);
+    expect(tree.indexOf(`hours-entry-added-${entry.id}`)).toBeLessThan(
+      tree.indexOf(`hours-entry-edited-pill-${entry.id}`)
+    );
+  });
+
+  it('labels a parent add "by you" for the viewer', () => {
+    const entry = makeEntry({
+      added_by_role: 'parent',
+      added_by_user_id: 'u1',
+    });
+    const { getByTestId } = render(
+      <TimeEntryRow entry={entry} viewerUserId="u1" {...props} />
+    );
+    expect(getByTestId(`hours-entry-added-${entry.id}`).props.children).toBe(
+      'addedByYouMarker'
+    );
+  });
+
+  it('no provenance marker on a voided entry or a live clock-in', () => {
+    const voided = makeEntry({ ...late, status: 'voided' });
+    const live = makeEntry({ id: 'live' });
+    const a = render(<TimeEntryRow entry={voided} {...props} />);
+    expect(a.queryByTestId(`hours-entry-added-${voided.id}`)).toBeNull();
+    const b = render(<TimeEntryRow entry={live} {...props} />);
+    expect(b.queryByTestId('hours-entry-added-live')).toBeNull();
+  });
+});

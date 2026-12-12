@@ -51,6 +51,15 @@ function fakeRes(): Response & { statusCode?: number; body?: unknown } {
   return res as Response & { statusCode?: number; body?: unknown };
 }
 
+describe('jobRoutes — missed-hours-nudge', () => {
+  it('registers POST /missed-hours-nudge', () => {
+    expect(listRoutes(jobRoutes)).toContainEqual({
+      path: '/missed-hours-nudge',
+      method: 'POST',
+    });
+  });
+});
+
 describe('jobRoutes — S15: every route requires X-Job-Api-Key', () => {
   it('registers at least the ten known job endpoints', () => {
     const routes = listRoutes(jobRoutes);

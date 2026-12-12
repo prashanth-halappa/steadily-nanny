@@ -552,6 +552,14 @@ ported**; see §4.
   wrangler's `migrations_dir`. `0001_triggers.sql` was created with
   `generate --custom`, so it is in drizzle's journal and future generates
   number from 0002. Separate statements with `--> statement-breakpoint`.
+- **Never add a CHECK constraint (or anything else SQLite can only do by
+  rebuilding the table) to an existing table through `drizzle-kit`.** The
+  rebuild drops the table's triggers, and the hand-written ones in
+  `0001_triggers.sql` are not in drizzle's schema, so nothing recreates them.
+  Read the generated SQL for a `__new_<table>` before applying. And any bulk
+  `UPDATE` on `time_entries` fires the `updated_at` trigger, which makes every
+  touched row read as "Edited" on Hours (migration `0005` therefore has no
+  backfill).
 - **Better Auth schema** (`schema/auth.ts`) matches better-auth 1.7's
   `getAuthTables` for email/password plus the expo plugin, which adds no
   tables. If you enable `rateLimit.storage: 'database'`, add the `rateLimit`

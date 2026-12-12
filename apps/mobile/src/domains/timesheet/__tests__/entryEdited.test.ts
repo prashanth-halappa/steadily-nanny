@@ -4,7 +4,12 @@
  */
 import { describe, expect, it } from 'bun:test';
 import type { TimeEntry } from '../types';
-import { isEntryEditable, wasEntryEdited } from '../utils/entryEdited';
+import {
+  entryProvenance,
+  isEntryEditable,
+  lateEntriesAddedBy,
+  wasEntryEdited,
+} from '../utils/entryEdited';
 
 function makeEntry(overrides: Partial<TimeEntry> = {}): TimeEntry {
   return {
@@ -272,5 +277,68 @@ describe('wasEntryEdited — against the observed pair (113)', () => {
         })
       )
     ).toBe(false);
+  });
+});
+
+describe('entryProvenance', () => {
+  it('null when added_by_role is null', () => {
+    expect(
+      entryProvenance(makeEntry({ added_by_role: null }), 'u1')
+    ).toBeNull();
+  });
+  it('null when added_by_role is undefined (legacy/older API)', () => {
+    expect(entryProvenance(makeEntry(), 'u1')).toBeNull();
+  });
+  it('addedLater for role carer', () => {
+    expect(
+      entryProvenance(makeEntry({ added_by_role: 'carer' }), 'u1')
+    ).toEqual({
+      key: 'addedLaterMarker',
+    });
+  });
+  it('addedByYou for role parent when added_by_user_id is the viewer', () => {
+    const e = makeEntry({ added_by_role: 'parent', added_by_user_id: 'u1' });
+    expect(entryProvenance(e, 'u1')).toEqual({ key: 'addedByYouMarker' });
+  });
+  it('addedBy {name} for role parent, another viewer', () => {
+    const e = makeEntry({
+      added_by_role: 'parent',
+      added_by_user_id: 'u2',
+      added_by_display_name: 'Sam',
+    });
+    expect(entryProvenance(e, 'u1')).toEqual({
+      key: 'addedByMarker',
+      params: { name: 'Sam' },
+    });
+  });
+});
+
+describe('lateEntriesAddedBy', () => {
+  const parent = (id: string, name = 'Sam') =>
+    makeEntry({
+      added_by_role: 'parent',
+      added_by_user_id: id,
+      added_by_display_name: name,
+    });
+  it('{you} when all are parent-added by the viewer', () => {
+    expect(lateEntriesAddedBy([parent('u1'), parent('u1')], 'u1')).toEqual({
+      you: true,
+    });
+  });
+  it('{name} when all are by one other parent', () => {
+    expect(lateEntriesAddedBy([parent('u2'), parent('u2')], 'u1')).toEqual({
+      name: 'Sam',
+    });
+  });
+  it('null when mixed, nanny-added or empty', () => {
+    expect(lateEntriesAddedBy([parent('u2'), parent('u3')], 'u1')).toBeNull();
+    expect(
+      lateEntriesAddedBy(
+        [parent('u2'), makeEntry({ added_by_role: 'carer' })],
+        'u1'
+      )
+    ).toBeNull();
+    expect(lateEntriesAddedBy([makeEntry()], 'u1')).toBeNull();
+    expect(lateEntriesAddedBy([], 'u1')).toBeNull();
   });
 });

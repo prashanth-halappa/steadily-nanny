@@ -100,7 +100,7 @@ describe('HoursScreen', () => {
     // call and for the same reason — a param left on the route re-opens the
     // earnings breakdown on every later visit to this tab.
     expect(hoursScreenSource).toMatch(
-      /setParams\(\{\s*weekStart:\s*undefined,\s*breakdown:\s*undefined,?\s*\}\)/
+      /setParams\(\{\s*weekStart:\s*undefined,\s*breakdown:\s*undefined,\s*shiftId:\s*undefined,\s*localDate:\s*undefined,?\s*\}\)/
     );
     expect(hoursScreenSource).toContain('useFocusEffect');
     // Must not wipe the consumed offset when the param disappears — that

@@ -15,5 +15,13 @@
     "notClockedIn": "Not clocked in yet",
     "clockedInAt": "Clocked in at {{time}}",
     "clockedOutAt": "Clocked out at {{time}} · {{duration}}"
+  },
+  "missedHours": {
+    "title": "Shift not logged yet",
+    "body": "{{day}}'s {{start}} – {{end}} shift isn't logged yet. Add the hours whenever you're ready."
+  },
+  "hoursAddedByParent": {
+    "title": "Hours added",
+    "body": "{{name}} added {{hours}} on {{date}}."
   }
 }

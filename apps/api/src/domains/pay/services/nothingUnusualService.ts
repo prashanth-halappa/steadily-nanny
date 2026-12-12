@@ -9,8 +9,9 @@
  * only when EVERY one of these holds:
  *
  *   1. no time entry this week was edited after the fact,
- *   2. no time entry is ad-hoc (no shift) or off the household's usual
- *      pattern (a shift exists but was not pattern-generated),
+ *   2. no time entry is ad-hoc (no shift), off the household's usual
+ *      pattern (a shift exists but was not pattern-generated), or added
+ *      after the fact rather than clocked live (`added_by_role` set),
  *   3. no open query on the week,
  *   4. no expense or reimbursement attached,
  *   5. no arrangement change took effect inside the week,
@@ -200,7 +201,9 @@ export class NothingUnusualService implements NothingUnusualComputer {
       entry => entry.status !== TIME_ENTRY_STATUSES.VOIDED
     );
     const hasEditedEntry = priced.some(wasTimeEntryEdited);
-    const hasAdHocEntry = priced.some(entry => entry.shift_id === null);
+    const hasAdHocOrAddedEntry = priced.some(
+      entry => entry.shift_id === null || entry.added_by_role != null
+    );
 
     const shiftIds = [
       ...new Set(
@@ -225,7 +228,7 @@ export class NothingUnusualService implements NothingUnusualComputer {
     return nothingUnusualForWeek({
       timesheetStatus,
       hasEditedEntry,
-      hasAdHocOrOffPatternEntry: hasAdHocEntry || hasOffPatternShift,
+      hasAdHocOrOffPatternEntry: hasAdHocOrAddedEntry || hasOffPatternShift,
       reimbursementsMinor: weekEarnings.reimbursements_minor,
       lineArrangementIds: weekEarnings.lines.map(line => line.arrangement_id),
       grossMinor: weekEarnings.gross_minor,

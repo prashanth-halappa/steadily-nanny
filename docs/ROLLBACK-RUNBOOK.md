@@ -58,6 +58,7 @@ shift-completion             40 3 * * *
 no-show-digest               50 * * * *
 job-health                   15 6 * * *
 live-activity                1-56/5 * * * *
+missed-hours-nudge           17 * * * *
 ```
 
 **Kill switch for any job:** delete (or comment out) its entry in `CRON_JOBS`
@@ -75,6 +76,7 @@ waiting for its schedule.
 | `cover-ask-expiry` | D-22/D-47. Expires unanswered cover asks by writing `status='cancelled'`, `cancelled_by=null`. A bug here **mass-cancels shifts**. Highest-blast-radius job. | Remove its `3-58/5 * * * *` entry from `CRON_JOBS`, deploy. |
 | `shift-completion` | D-24/S2. Batch-writes `completed` on past confirmed shifts. Wrong window = wrong statuses at scale. | Remove `40 3 * * *`, deploy. |
 | `no-show-digest` | D-26/A1. Morning digest (window `[07:00,10:00)`). Worst case is push noise. | Remove `50 * * * *`, deploy. |
+| `missed-hours-nudge` | Out-of-app nudge to the nanny for a shift with no hours (`missedHoursNudgeJob`). Writes only `push_reminder_log` claims, never a shift or entry. Worst case is push noise to the carer. | Remove `17 * * * *` from `CRON_JOBS` in `apps/api/src/scheduled.ts`, deploy (wrangler's single `* * * * *` tick stays; the registry is the switch). |
 | `live-activity` | Shift Live Activities over APNs (`docs/13-LIVE-ACTIVITIES.md`). Writes only its own `live_activity_*` tables, never a shift. Worst case is wrong/stuck lock-screen activities or push noise. **Softest, total switch:** `wrangler secret delete APNS_PRIVATE_KEY` (or `APNS_KEY_ID`/`APNS_TEAM_ID`) — with any of the three unset the sweep AND every write-path hook are no-ops that touch no table. Already-started activities then stay until iOS expires them (8 h, 12 h stale). | Remove `1-56/5 * * * *`, deploy (stops the 30-min-ahead starts and the time-based phase flips; write-path hooks still sync while the secrets are set). |
 | `job-health` | J1-b/S2. Read-only: reads `job_runs`, writes nothing. Worst case is a noisy or missing alert. **Softest switch first:** unset `OPS_ALERT_USER_IDS` (`wrangler secret delete`) to silence alerting while the job keeps recording findings in `job_runs.summary`. The old pg_net failure probe (`job_http_failures`) no longer exists, so it cannot be the expensive part. | Remove `15 6 * * *`, deploy. |
 
@@ -175,6 +177,14 @@ migration with a `NOT NULL` column added to a populated table, or a new unique
 index over existing rows, fails at apply time: run its pre-flight SELECT
 first. D1 has no transactional DDL across the whole file, so a failed
 migration can leave a prefix applied; Time Travel (§5a) is the recovery.
+
+**Migration 0005 — time-entry provenance.** Three nullable columns on
+`time_entries` (`added_by_role`, `added_by_user_id`, `added_by_display_name`).
+Apply it **before** `wrangler deploy`: the new Worker writes the columns on
+every add-hours insert and 500s those writes against a database without them.
+It is additive and there is no backfill, so rolling back the Worker alone is
+safe (the old Worker ignores the columns). Never drop the columns while a newer
+Worker is live.
 
 ### §5a Rolling back
 

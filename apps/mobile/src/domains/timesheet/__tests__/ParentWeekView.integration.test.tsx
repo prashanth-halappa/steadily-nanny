@@ -312,6 +312,31 @@ const reviewExpenseMock = mock(() =>
   Promise.resolve({ id: 'expense-1', status: 'approved' })
 );
 
+// P2-PARENT: the view reads the week's shifts (unlogged-shift lines, the
+// approve dialog's warning). Mocked so no test reaches axios; `[]` is a week
+// with nothing scheduled, so every pre-existing test is unchanged.
+const listShiftsMock = mock((): Promise<unknown[]> => Promise.resolve([]));
+mock.module('@/src/api/endpoints/shifts', () => ({
+  shiftApi: { range: listShiftsMock, getById: mock() },
+}));
+// Approved weeks read the payment ledger (the add-hours sheet's week note).
+const listPaymentsMock = mock((): Promise<unknown[]> => Promise.resolve([]));
+mock.module('@/src/api/endpoints/payments', () => ({
+  paymentApi: { list: listPaymentsMock, create: mock(), correct: mock() },
+}));
+// The sheet is its own suite (MissedHoursSheet.test.tsx); here only what
+// this view hands it matters, so a stub records the props.
+const missedHoursSheetProps = mock((_props: Record<string, unknown>) => {});
+mock.module('@/src/domains/today/components/MissedHoursSheet', () => {
+  const R = require('react');
+  return {
+    MissedHoursSheet: (props: Record<string, unknown>) => {
+      missedHoursSheetProps(props);
+      return R.createElement('View', { testID: 'today-missed-hours-sheet' });
+    },
+  };
+});
+
 // WP-F: the view now reads the arrangement to say when the week falls due.
 // Mocked so a blanket `invalidateQueries()` below refetches a stub, not axios.
 mock.module('@/src/api/endpoints/payArrangements', () => ({
@@ -343,6 +368,23 @@ mock.module('@/src/api/endpoints/timeEntries', () => {
     timeEntryApi: { listForWeek: listEntriesMock },
   };
 });
+// The viewer's own membership: `useHouseholdMembers` and `useShiftsRange`
+// both wait on it (`useCanWriteHousehold`). Before P2-PARENT nothing here
+// needed the roster to load; the carer tabs and the add action now do.
+const listMembershipsMock = mock(() =>
+  Promise.resolve([
+    {
+      id: 'membership-parent',
+      household_id: HOUSEHOLD_ID,
+      user_id: PARENT_ID,
+      role: 'owner',
+      status: 'active',
+    },
+  ])
+);
+mock.module('@/src/api/endpoints/user', () => ({
+  userApi: { listMemberships: listMembershipsMock },
+}));
 mock.module('@/src/api/endpoints/household', () => ({
   householdApi: { listMembers: listMembersMock },
 }));
@@ -387,7 +429,9 @@ beforeAll(async () => {
   formatWeekRangeLabel = weekUtils.formatWeekRangeLabel;
 });
 
-function renderParentView(extra: { isPastMember?: boolean } = {}) {
+function renderParentView(
+  extra: { isPastMember?: boolean; readOnly?: boolean } = {}
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -410,6 +454,7 @@ function renderParentView(extra: { isPastMember?: boolean } = {}) {
         isNextWeekDisabled={false}
         isPreviousWeekDisabled={false}
         isPastMember={extra.isPastMember}
+        readOnly={extra.readOnly}
       />
     </QueryClientProvider>
   );
@@ -430,6 +475,11 @@ beforeEach(() => {
   listPendingExpensesMock.mockReset();
   reviewExpenseMock.mockReset();
   routerPush.mockClear();
+  listShiftsMock.mockReset();
+  listShiftsMock.mockImplementation(() => Promise.resolve([]));
+  listPaymentsMock.mockReset();
+  listPaymentsMock.mockImplementation(() => Promise.resolve([]));
+  missedHoursSheetProps.mockClear();
 
   listExpensesForWeekMock.mockImplementation(() => Promise.resolve([]));
   listPendingExpensesMock.mockImplementation(() => Promise.resolve([]));
@@ -1433,7 +1483,13 @@ describe('ParentWeekView — two carers in one household (F-B1-3)', () => {
     );
   });
 
-  it('renders no carer switcher at all when only one carer worked the week', async () => {
+  // MASTER V7: every ACTIVE nanny now has a tab every week, so "one carer
+  // worked the week" alone no longer hides the switcher — one carer in the
+  // HOUSEHOLD does. The single-nanny screen is unchanged.
+  it('renders no carer switcher at all when the household has one carer', async () => {
+    listMembersMock.mockImplementation(() =>
+      Promise.resolve([householdMember])
+    );
     listEntriesMock.mockImplementation(() => Promise.resolve([makeEntry()]));
     listTimesheetsMock.mockImplementation(() =>
       Promise.resolve([makeTimesheet()])
@@ -1641,7 +1697,9 @@ describe('ParentWeekView — a departed carer alongside an active one (F-B1-3)',
     );
   });
 
-  it('a week worked ONLY by a since-departed carer still renders her hours, no switcher', async () => {
+  // MASTER V7: the active nanny (no rows this week) gets her own tab too,
+  // but the default stays on the carer whose hours exist.
+  it('a week worked ONLY by a since-departed carer still opens on her hours', async () => {
     listEntriesMock.mockImplementation(() =>
       Promise.resolve([makeDepartedEntry()])
     );
@@ -1649,11 +1707,15 @@ describe('ParentWeekView — a departed carer alongside an active one (F-B1-3)',
       Promise.resolve([makeDepartedTimesheet()])
     );
 
-    const { getByTestId, queryByTestId } = renderParentView();
+    const { getByTestId } = renderParentView();
 
-    await waitFor(() => expect(getByTestId('hours-total')).toBeTruthy());
+    await waitFor(() =>
+      expect(getByTestId(`hours-carer-tab-${CARER_ID}`)).toBeTruthy()
+    );
     expect(getByTestId('hours-total').props.children).toBe('4h');
-    expect(queryByTestId('hours-carer-switcher')).toBeNull();
+    expect(getByTestId('hours-carer-tab-Bea').props.accessibilityState).toEqual(
+      { selected: true }
+    );
   });
 });
 
@@ -1862,8 +1924,9 @@ describe('ParentWeekView — two departed carers who shared a display name (C1)'
       expect(getByTestId(`hours-carer-tab-${MEMBER_EMMA_A}`)).toBeTruthy()
     );
     expect(getByTestId(`hours-carer-tab-${MEMBER_EMMA_B}`)).toBeTruthy();
-    // EXACTLY two — a third tab would mean the key split one carer's rows.
-    expect(getByTestId('hours-carer-switcher').props.children).toHaveLength(2);
+    // EXACTLY two Emmas — plus Nadia, the active nanny, who has a tab every
+    // week (MASTER V7). A fourth would mean the key split one carer's rows.
+    expect(getByTestId('hours-carer-switcher').props.children).toHaveLength(3);
     // ...and both read "Emma". The tab label is the human's name; the uuid is
     // only the key underneath it, and must never surface as the label.
     expect(
@@ -1952,10 +2015,12 @@ describe('ParentWeekView — two departed carers who shared a display name (C1)'
     );
     seed([shiftOne, shiftTwo]);
 
-    const { getByTestId, queryByTestId } = renderParentView();
+    const { getByTestId } = renderParentView();
 
-    await waitFor(() => expect(getByTestId('hours-total')).toBeTruthy());
-    expect(queryByTestId('hours-carer-switcher')).toBeNull();
+    // One Emma tab + Nadia's (MASTER V7) — never two Emmas.
+    await waitFor(() =>
+      expect(getByTestId('hours-carer-switcher').props.children).toHaveLength(2)
+    );
     expect(getByTestId('hours-total').props.children).toBe('6h');
   });
 
@@ -1981,10 +2046,12 @@ describe('ParentWeekView — two departed carers who shared a display name (C1)'
     );
     seed([legacyA, legacyB]);
 
-    const { getByTestId, queryByTestId } = renderParentView();
+    const { getByTestId } = renderParentView();
 
-    await waitFor(() => expect(getByTestId('hours-total')).toBeTruthy());
-    expect(queryByTestId('hours-carer-switcher')).toBeNull();
+    // One merged Emma tab + Nadia's (MASTER V7).
+    await waitFor(() =>
+      expect(getByTestId('hours-carer-switcher').props.children).toHaveLength(2)
+    );
     // 4h + 2h under one name — the accepted forward-only ceiling.
     expect(getByTestId('hours-total').props.children).toBe('6h');
   });
@@ -2714,5 +2781,386 @@ describe('ParentWeekView — parent viewed receipt', () => {
     const { getByTestId } = renderParentView({ isPastMember: true });
     await waitFor(() => expect(getByTestId('hours-total')).toBeTruthy());
     expect(markViewedMock).not.toHaveBeenCalled();
+  });
+});
+
+// P2-PARENT (WS-MOBILE Task 9 + MASTER V6/V7). nowMs is Sun 9 Aug 12:00Z; the
+// default entry is Mon 3 Aug, so a Wed 5 Aug shift sits on an empty past day.
+describe('ParentWeekView — unlogged shifts and adding hours for the carer', () => {
+  function makeShift(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      id: 'shift-wed',
+      household_id: HOUSEHOLD_ID,
+      carer_id: CARER_ID,
+      starts_at: '2026-08-05T08:00:00.000Z',
+      ends_at: '2026-08-05T16:00:00.000Z',
+      timezone: 'UTC',
+      local_date: '2026-08-05',
+      kind: 'recurring',
+      status: 'confirmed',
+      ...overrides,
+    };
+  }
+
+  const CARER_B_ID = 'carer-bea';
+  const bea = {
+    ...householdMember,
+    id: 'member-bea',
+    user_id: CARER_B_ID,
+    display_name_override: 'Bea' as string | null,
+  };
+
+  function lastSheetProps() {
+    const calls = missedHoursSheetProps.mock.calls;
+    return calls[calls.length - 1]?.[0] as Record<string, unknown>;
+  }
+
+  it('selects the active nanny on a week with no entries or timesheet', async () => {
+    listEntriesMock.mockImplementation(() => Promise.resolve([]));
+    listTimesheetsMock.mockImplementation(() => Promise.resolve([]));
+    listShiftsMock.mockImplementation(() => Promise.resolve([makeShift()]));
+
+    const { getByTestId, queryByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-unlogged-shift-shift-wed')).toBeTruthy()
+    );
+    expect(getByTestId('hours-day-2026-08-05')).toBeTruthy();
+    // One nanny: the switcher stays hidden, exactly as before.
+    expect(queryByTestId('hours-carer-switcher')).toBeNull();
+  });
+
+  it('two nannies, one with no rows: she gets a named tab, but is not the default', async () => {
+    listMembersMock.mockImplementation(() =>
+      Promise.resolve([householdMember, bea])
+    );
+    listShiftsMock.mockImplementation(() =>
+      Promise.resolve([
+        makeShift({ id: 'shift-bea', carer_id: CARER_B_ID }),
+        makeShift(),
+      ])
+    );
+
+    const { getByTestId, queryByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId(`hours-carer-tab-${CARER_B_ID}`)).toBeTruthy()
+    );
+    expect(
+      within(getByTestId(`hours-carer-tab-${CARER_B_ID}`)).getByText('Bea')
+    ).toBeTruthy();
+    expect(
+      getByTestId(`hours-carer-tab-${CARER_ID}`).props.accessibilityState
+    ).toEqual({ selected: true });
+    // Amara (selected) has an unlogged Wednesday; Bea's is not on screen.
+    await waitFor(() =>
+      expect(getByTestId('hours-unlogged-shift-shift-wed')).toBeTruthy()
+    );
+    expect(queryByTestId('hours-unlogged-shift-shift-bea')).toBeNull();
+
+    fireEvent.press(getByTestId(`hours-carer-tab-${CARER_B_ID}`));
+    await waitFor(() =>
+      expect(getByTestId('hours-unlogged-shift-shift-bea')).toBeTruthy()
+    );
+    expect(queryByTestId('hours-unlogged-shift-shift-wed')).toBeNull();
+  });
+
+  it('claims nothing while the shifts load', async () => {
+    listShiftsMock.mockImplementation(() => new Promise(() => {}));
+
+    const { getByTestId, queryByTestId } = renderParentView();
+
+    await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
+    expect(queryByTestId('hours-unlogged-shift-shift-wed')).toBeNull();
+    expect(queryByTestId('hours-day-2026-08-05')).toBeNull();
+    fireEvent.press(getByTestId('hours-approve-button'));
+    await waitFor(() =>
+      expect(getByTestId('hours-approve-dialog-body')).toBeTruthy()
+    );
+    expect(queryByTestId('hours-approve-dialog-unlogged')).toBeNull();
+  });
+
+  it('claims nothing when the shifts read fails', async () => {
+    listShiftsMock.mockImplementation(() =>
+      Promise.reject(
+        Object.assign(new Error('gone'), { response: { status: 404 } })
+      )
+    );
+
+    const { getByTestId, queryByTestId } = renderParentView();
+
+    await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
+    await waitFor(() => expect(listShiftsMock).toHaveBeenCalled());
+    expect(queryByTestId('hours-unlogged-shift-shift-wed')).toBeNull();
+    fireEvent.press(getByTestId('hours-approve-button'));
+    await waitFor(() =>
+      expect(getByTestId('hours-approve-dialog-body')).toBeTruthy()
+    );
+    expect(queryByTestId('hours-approve-dialog-unlogged')).toBeNull();
+  });
+
+  it('no hours-add-hours-for or unlogged lines for a read-only viewer', async () => {
+    listShiftsMock.mockImplementation(() => Promise.resolve([makeShift()]));
+
+    const { getByTestId, queryByTestId } = renderParentView({
+      readOnly: true,
+    });
+
+    await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
+    await waitFor(() => expect(listShiftsMock).toHaveBeenCalled());
+    expect(queryByTestId('hours-unlogged-shift-shift-wed')).toBeNull();
+    expect(queryByTestId('hours-add-hours-for')).toBeNull();
+  });
+
+  it('no hours-add-hours-for on a departed carer tab', async () => {
+    // Her rows carry no carer_id (033), and she is not a member any more.
+    const departed = {
+      carer_id: null,
+      household_member_id: 'member-gone',
+      carer_display_name: 'Zoe',
+    };
+    listMembersMock.mockImplementation(() => Promise.resolve([]));
+    listEntriesMock.mockImplementation(() =>
+      Promise.resolve([makeEntry(departed)])
+    );
+    listTimesheetsMock.mockImplementation(() =>
+      Promise.resolve([makeTimesheet(departed)])
+    );
+    getByIdMock.mockImplementation(() =>
+      Promise.resolve(makeTimesheetWeek(departed))
+    );
+
+    const { getByTestId, queryByTestId } = renderParentView();
+
+    await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
+    await waitFor(() => expect(listMembersMock).toHaveBeenCalled());
+    expect(queryByTestId('hours-add-hours-for')).toBeNull();
+  });
+
+  it('hours-add-hours-for opens the sheet in on-behalf mode for the selected carer', async () => {
+    const view = renderParentView();
+    const { getByTestId, queryByTestId } = view;
+
+    await waitFor(() =>
+      expect(getByTestId('hours-add-hours-for')).toBeTruthy()
+    );
+    // Statement order: under the day rows, before the footer's other rows.
+    const order = testIDOrder(view.toJSON());
+    expect(positionOf(order, 'hours-add-hours-for')).toBeGreaterThan(
+      positionOf(order, 'hours-day-2026-08-03')
+    );
+    expect(queryByTestId('today-missed-hours-sheet')).toBeNull();
+
+    fireEvent.press(getByTestId('hours-add-hours-for'));
+
+    await waitFor(() =>
+      expect(getByTestId('today-missed-hours-sheet')).toBeTruthy()
+    );
+    const props = lastSheetProps();
+    expect(props.onBehalfOf).toEqual({ carerId: CARER_ID, carerName: 'Amara' });
+    expect(props.householdId).toBe(HOUSEHOLD_ID);
+    expect(props.timeZone).toBe('UTC');
+    expect(props.minimumDate).toBe(WEEK_START);
+    expect(props.maximumDate).toBe('2026-08-09');
+    // Sunday 9 Aug 12:00 → defaultAddHoursDraft: the latest earlier day.
+    expect(props.initialDate).toBe('2026-08-08');
+    expect(props.initialStart).toBe('09:00');
+    expect(props.initialEnd).toBe('17:00');
+    expect(props.shiftId).toBeUndefined();
+    expect(props.weekNote).toBeNull();
+  });
+
+  it('hides hours-add-hours-for on a wholly future week', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    });
+    const weekDates = getWeekDates(WEEK_START);
+    const { getByTestId, queryByTestId } = render(
+      <QueryClientProvider client={queryClient}>
+        <ParentWeekView
+          householdId={HOUSEHOLD_ID}
+          weekStartISO={WEEK_START}
+          weekDates={weekDates}
+          weekRangeLabel={formatWeekRangeLabel(weekDates)}
+          nowMs={new Date('2026-08-01T12:00:00.000Z').getTime()}
+          timeZone="UTC"
+          onPreviousWeek={() => {}}
+          onNextWeek={() => {}}
+          isNextWeekDisabled={false}
+          isPreviousWeekDisabled={false}
+        />
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
+    await waitFor(() => expect(listMembersMock).toHaveBeenCalled());
+    expect(queryByTestId('hours-add-hours-for')).toBeNull();
+  });
+
+  it('tapping an unlogged line opens the sheet prefilled from that shift', async () => {
+    listShiftsMock.mockImplementation(() => Promise.resolve([makeShift()]));
+
+    const { getByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-unlogged-shift-shift-wed')).toBeTruthy()
+    );
+    fireEvent.press(getByTestId('hours-unlogged-shift-shift-wed'));
+
+    await waitFor(() =>
+      expect(getByTestId('today-missed-hours-sheet')).toBeTruthy()
+    );
+    const props = lastSheetProps();
+    expect(props.initialDate).toBe('2026-08-05');
+    expect(props.initialStart).toBe('08:00');
+    expect(props.initialEnd).toBe('16:00');
+    expect(props.shiftId).toBe('shift-wed');
+    expect(props.onBehalfOf).toEqual({ carerId: CARER_ID, carerName: 'Amara' });
+  });
+
+  describe('sheet week note', () => {
+    function approvedWeek() {
+      listTimesheetsMock.mockImplementation(() =>
+        Promise.resolve([makeTimesheet({ status: 'approved' })])
+      );
+      getByIdMock.mockImplementation(() =>
+        Promise.resolve(
+          makeTimesheetWeek({
+            status: 'approved',
+            approved_at: '2026-08-08T09:00:00.000Z',
+          })
+        )
+      );
+    }
+
+    async function openSheet() {
+      const utils = renderParentView();
+      await waitFor(() =>
+        expect(utils.getByTestId('hours-add-hours-for')).toBeTruthy()
+      );
+      return utils;
+    }
+
+    it('approved, no payments → weekNoteApprovedParent', async () => {
+      approvedWeek();
+      const { getByTestId } = await openSheet();
+      await waitFor(() => expect(listPaymentsMock).toHaveBeenCalled());
+      // Let the ledger settle before tapping.
+      await act(async () => {});
+      fireEvent.press(getByTestId('hours-add-hours-for'));
+      await waitFor(() =>
+        expect(lastSheetProps().weekNote).toBe(
+          'missedHours.weekNoteApprovedParent'
+        )
+      );
+    });
+
+    it('approved, ≥1 payment row → weekNotePaidParent', async () => {
+      approvedWeek();
+      listPaymentsMock.mockImplementation(() =>
+        Promise.resolve([
+          {
+            id: 'pay-1',
+            timesheet_id: TIMESHEET_ID,
+            household_id: HOUSEHOLD_ID,
+            carer_id: CARER_ID,
+            amount_minor: 100,
+            kind: 'payment',
+            corrects_payment_id: null,
+            correction_reason: null,
+            currency: 'GBP',
+            paid_at: '2026-08-09',
+            method_note: null,
+            recorded_by: PARENT_ID,
+            created_at: '2026-08-09T09:30:00.000Z',
+          },
+        ])
+      );
+      const { getByTestId } = await openSheet();
+      await waitFor(() => expect(listPaymentsMock).toHaveBeenCalled());
+      await act(async () => {});
+      fireEvent.press(getByTestId('hours-add-hours-for'));
+      await waitFor(() =>
+        expect(lastSheetProps().weekNote).toBe('missedHours.weekNotePaidParent')
+      );
+    });
+
+    it('approved, payments still loading → no note', async () => {
+      approvedWeek();
+      listPaymentsMock.mockImplementation(() => new Promise(() => {}));
+      const { getByTestId } = await openSheet();
+      fireEvent.press(getByTestId('hours-add-hours-for'));
+      await waitFor(() =>
+        expect(getByTestId('today-missed-hours-sheet')).toBeTruthy()
+      );
+      expect(lastSheetProps().weekNote).toBeNull();
+    });
+  });
+
+  describe('approve dialog', () => {
+    it('receives the unlogged line, and never says "nothing unusual" beside it', async () => {
+      listShiftsMock.mockImplementation(() => Promise.resolve([makeShift()]));
+      getByIdMock.mockImplementation(() =>
+        Promise.resolve(makeTimesheetWeek({ nothing_unusual: true }))
+      );
+
+      const { getByTestId } = renderParentView();
+
+      await waitFor(() =>
+        expect(getByTestId('hours-unlogged-shift-shift-wed')).toBeTruthy()
+      );
+      fireEvent.press(getByTestId('hours-approve-button'));
+      await waitFor(() =>
+        expect(getByTestId('hours-approve-dialog-unlogged')).toBeTruthy()
+      );
+      expect(getByTestId('hours-approve-dialog-unlogged').props.children).toBe(
+        'approveDialog.unloggedShifts'
+      );
+      expect(getByTestId('hours-approve-dialog-body').props.children).toBe(
+        'approveDialog.body'
+      );
+    });
+
+    it('keeps "nothing unusual" when no shift is unlogged', async () => {
+      getByIdMock.mockImplementation(() =>
+        Promise.resolve(makeTimesheetWeek({ nothing_unusual: true }))
+      );
+
+      const { getByTestId, queryByTestId } = renderParentView();
+
+      await waitFor(() =>
+        expect(getByTestId('hours-approve-button')).toBeTruthy()
+      );
+      await waitFor(() => expect(listShiftsMock).toHaveBeenCalled());
+      fireEvent.press(getByTestId('hours-approve-button'));
+      await waitFor(() =>
+        expect(getByTestId('hours-approve-dialog-body').props.children).toBe(
+          'approveDialog.bodyNothingUnusual'
+        )
+      );
+      expect(queryByTestId('hours-approve-dialog-unlogged')).toBeNull();
+    });
+  });
+
+  it("passes viewerUserId so the parent's own add reads Added by you", async () => {
+    listEntriesMock.mockImplementation(() =>
+      Promise.resolve([
+        makeEntry({
+          added_by_role: 'parent',
+          added_by_user_id: PARENT_ID,
+          added_by_display_name: 'Pat',
+        }),
+      ])
+    );
+
+    const { getByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-entry-added-entry-1')).toBeTruthy()
+    );
+    expect(
+      within(getByTestId('hours-entry-added-entry-1')).getByText(
+        'addedByYouMarker'
+      )
+    ).toBeTruthy();
   });
 });

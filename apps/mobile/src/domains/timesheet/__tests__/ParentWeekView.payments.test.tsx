@@ -272,6 +272,11 @@ mock.module('@/src/api/endpoints/timeEntries', () => {
   const shared = timesheetSchemaModule;
   return { ...shared, timeEntryApi: { listForWeek: listEntriesMock } };
 });
+// P2-PARENT: the view reads the week's shifts. Mocked so no test reaches
+// axios; `[]` is a week with nothing scheduled.
+mock.module('@/src/api/endpoints/shifts', () => ({
+  shiftApi: { range: mock(() => Promise.resolve([])), getById: mock() },
+}));
 mock.module('@/src/api/endpoints/household', () => ({
   householdApi: { listMembers: listMembersMock },
 }));
@@ -1017,6 +1022,56 @@ describe('ParentWeekView — the week changed after it was approved', () => {
     );
   });
 
+  // MASTER V4 + V19. The REAL ordering: the parent's add is inserted after
+  // the approval, and the roll-up stamps the flag AFTER the insert — so the
+  // late entry is BEFORE `hours_changed_after_payment_at`. Selecting late
+  // entries against the flag would find none and never fork.
+  function lateParentEntry(userId: string, name: string) {
+    return makeEntry({
+      id: 'entry-late',
+      local_date: '2026-08-05',
+      clock_in_at: '2026-08-05T08:00:00.000Z',
+      clock_out_at: '2026-08-05T16:00:00.000Z',
+      created_at: '2026-08-11T09:00:00.000Z',
+      added_by_role: 'parent',
+      added_by_user_id: userId,
+      added_by_display_name: name,
+    });
+  }
+
+  it("says YOU added the hours when every late entry is the viewer's", async () => {
+    stubPaidWeek({ revised_earnings: revisedOk });
+    listEntriesMock.mockImplementation(() =>
+      Promise.resolve([makeEntry(), lateParentEntry(PARENT_ID, 'Pat')])
+    );
+
+    const { getByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-week-changed-headline').props.children).toBe(
+        'paidWeek.changedHeadlineAddedByYou'
+      )
+    );
+  });
+
+  it('names the other parent on an unpriced paid week', async () => {
+    stubPaidWeek({});
+    listEntriesMock.mockImplementation(() =>
+      Promise.resolve([makeEntry(), lateParentEntry('parent-2', 'Sam')])
+    );
+
+    const { getByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-week-changed-headline').props.children).toBe(
+        'paidWeek.changedHeadlineAddedBy'
+      )
+    );
+    expect(getByTestId('hours-week-changed-detail').props.children).toBe(
+      'paidWeek.changedDetailUnpricedAddedBy'
+    );
+  });
+
   it('says nothing when the server did not flag it', async () => {
     getByIdMock.mockImplementation(() =>
       Promise.resolve(
@@ -1109,6 +1164,54 @@ describe('ParentWeekView — an approval the roll-up took away', () => {
     await waitFor(() => expect(getByTestId('hours-week-changed')).toBeTruthy());
     expect(queryByTestId('hours-week-changed-amount')).toBeNull();
     expect(queryByTestId('hours-week-changed-detail')).toBeNull();
+  });
+
+  it("says YOU added the hours when every late entry is the viewer's", async () => {
+    stubDemoted();
+    listEntriesMock.mockImplementation(() =>
+      Promise.resolve([
+        makeEntry(),
+        makeEntry({
+          id: 'entry-late',
+          local_date: '2026-08-05',
+          created_at: '2026-08-11T09:00:00.000Z',
+          added_by_role: 'parent',
+          added_by_user_id: PARENT_ID,
+          added_by_display_name: 'Pat',
+        }),
+      ])
+    );
+
+    const { getByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-week-changed-detail').props.children).toBe(
+        'changedAfterApproval.detailAddedByYou'
+      )
+    );
+  });
+
+  it('keeps "{{name}} logged" when the nanny added the late entry', async () => {
+    stubDemoted();
+    listEntriesMock.mockImplementation(() =>
+      Promise.resolve([
+        makeEntry(),
+        makeEntry({
+          id: 'entry-late',
+          local_date: '2026-08-05',
+          created_at: '2026-08-11T09:00:00.000Z',
+          added_by_role: 'carer',
+        }),
+      ])
+    );
+
+    const { getByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-week-changed-detail').props.children).toBe(
+        'changedAfterApproval.detail'
+      )
+    );
   });
 
   it('defers to the manual reopen caption, which was never silent', async () => {

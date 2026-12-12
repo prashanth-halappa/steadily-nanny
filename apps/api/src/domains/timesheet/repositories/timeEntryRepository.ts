@@ -15,7 +15,10 @@
  *
  * @module domains/timesheet/repositories/timeEntryRepository
  */
-import type { TimeEntry } from '@steadily-nanny/shared-types/schemas/timesheet.schema';
+import type {
+  TimeEntry,
+  TimeEntryAddedByRole,
+} from '@steadily-nanny/shared-types/schemas/timesheet.schema';
 import {
   and,
   eq,
@@ -37,6 +40,7 @@ import { BaseRepository } from '../../../shared/repositories/baseRepository';
 import {
   AlreadyClockedInError,
   CancellationPaidAlreadyRecordedError,
+  TimeEntryOverlapError,
 } from '../errors/timesheetErrors';
 
 /** Below D1's 100-bound-parameter cap per statement. */
@@ -90,6 +94,11 @@ export interface NewSubmittedTimeEntryData {
   kind: TimeEntry['kind'];
   status: 'submitted';
   note?: string | null;
+  // Provenance (0005). Set only by the two "add hours" paths; omitted (null)
+  // on cancellation pay and clock-out fragments, which nobody added.
+  added_by_role?: TimeEntryAddedByRole | null;
+  added_by_user_id?: string | null;
+  added_by_display_name?: string | null;
 }
 
 export class TimeEntryRepository extends BaseRepository<
@@ -190,6 +199,15 @@ export class TimeEntryRepository extends BaseRepository<
             ))))
       ) {
         throw new CancellationPaidAlreadyRecordedError(data.shift_id);
+      }
+      // The overlap triggers are the race backstop behind the service's
+      // `assertNoOverlap` pre-check (a concurrent double-submit): a 409 the
+      // app can render, not a 500. Cancellation pay keeps its own handling.
+      if (kind === 'overlap' && data.kind !== 'cancellation_paid') {
+        throw new TimeEntryOverlapError({
+          clockInAt: data.clock_in_at,
+          clockOutAt: data.clock_out_at,
+        });
       }
       throw this.dbError('Failed to create submitted entry in', err, {
         operation: 'createSubmitted',

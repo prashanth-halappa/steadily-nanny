@@ -46,6 +46,7 @@ router.post('/reminders', jobHandler(JobController.runReminders));
 | shift-completion | `40 3 * * *` |
 | no-show-digest | `50 * * * *` |
 | job-health | `15 6 * * *` |
+| missed-hours-nudge | `17 * * * *` (nanny push for a shift that ended with no hours; `jobs/missedHoursNudgeJob.ts`) |
 | live-activity | `1-56/5 * * * *` (shift Live Activities sweep, [13-LIVE-ACTIVITIES](./13-LIVE-ACTIVITIES.md)) |
 
 `integrity-checks` runs read-only SQL checks (`jobs/integrityChecks.ts`) and sets `errorCount = violations`, so a violation fails the run and pages via Sentry; it never repairs anything. `job-health` flags registered jobs that are stale, missing or failed, by reading `job_runs` (there is no pg_net failure probe any more), and alerts `OPS_ALERT_EMAILS` / `OPS_ALERT_USER_IDS`.

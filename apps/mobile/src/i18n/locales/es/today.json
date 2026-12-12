@@ -166,7 +166,13 @@
     "notePlaceholder": "¿Algo que anotar?",
     "submit": "Añadir horas",
     "addedToast": "Horas añadidas",
-    "afterTermsHeadline": "¿Trabajaste antes de acordar las condiciones? Añade esas horas ahora: se pagarán a la tarifa que acabas de acordar."
+    "afterTermsHeadline": "¿Trabajaste antes de acordar las condiciones? Añade esas horas ahora: se pagarán a la tarifa que acabas de acordar.",
+    "weekNoteApprovedNanny": "Esta semana está aprobada. Si añades horas, vuelve a {{family}} para que la aprueben de nuevo.",
+    "weekNoteApprovedParent": "Esta semana está aprobada. Si añades horas, tendrás que aprobarla de nuevo.",
+    "weekNotePaidParent": "Esta semana está pagada. Estas horas no cambian el total aprobado y no se podrán editar después.",
+    "askFamily": "Enviar a {{family}}",
+    "sheetHintParent": "Añade horas que {{name}} trabajó pero no fichó. {{name}} verá que las añadiste tú.",
+    "endsNextDay": "Termina al día siguiente"
   },
   "shiftDetail": {
     "declineCta": "Rechazar",

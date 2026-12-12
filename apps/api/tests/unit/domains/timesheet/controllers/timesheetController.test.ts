@@ -8,6 +8,7 @@ let getWeekWithEarnings: any;
 let clockIn: any;
 let clockOut: any;
 let createRetroactiveEntry: any;
+let createEntryForCarer: any;
 let voidEntry: any;
 let approve: any;
 let queryTimesheet: any;
@@ -28,6 +29,11 @@ beforeAll(async () => {
   createRetroactiveEntry = mock(async () => ({
     id: 't-retro',
     status: 'submitted',
+  }));
+  createEntryForCarer = mock(async () => ({
+    id: 't-added',
+    status: 'submitted',
+    added_by_role: 'parent',
   }));
   voidEntry = mock(async () => ({ id: 't1', status: 'voided' }));
   approve = mock(async () => ({ id: 'ts1', status: 'approved' }));
@@ -57,6 +63,7 @@ beforeAll(async () => {
         clockIn,
         clockOut,
         createRetroactiveEntry,
+        createEntryForCarer,
         voidEntry,
         approve,
         query: queryTimesheet,
@@ -95,6 +102,7 @@ beforeEach(() => {
     clockIn,
     clockOut,
     createRetroactiveEntry,
+    createEntryForCarer,
     voidEntry,
     approve,
     queryTimesheet,
@@ -169,6 +177,47 @@ describe('TimesheetController', () => {
     expect(res.body.data).toEqual({
       time_entry: { id: 't-retro', status: 'submitted' },
     });
+  });
+
+  it('createEntryForCarer passes (userId, params.householdId, body) and responds 201 { time_entry }', async () => {
+    const res = mockRes();
+    const body = {
+      carer_id: 'carer-1',
+      clock_in_at: '2026-08-04T08:00:00.000Z',
+      clock_out_at: '2026-08-04T16:00:00.000Z',
+    };
+    await TimesheetController.createEntryForCarer(
+      { user: { id: 'parent-1' }, params: { householdId: 'h1' }, body } as any,
+      res,
+      mock()
+    );
+    expect(createEntryForCarer).toHaveBeenCalledWith('parent-1', 'h1', body);
+    expect(res.statusCode).toBe(201);
+    expect(res.body.data).toEqual({
+      time_entry: {
+        id: 't-added',
+        status: 'submitted',
+        added_by_role: 'parent',
+      },
+    });
+  });
+
+  it('createEntryForCarer forwards service errors to next()', async () => {
+    const boom = new Error('nope');
+    createEntryForCarer.mockImplementationOnce(async () => {
+      throw boom;
+    });
+    const next = mock();
+    await TimesheetController.createEntryForCarer(
+      {
+        user: { id: 'parent-1' },
+        params: { householdId: 'h1' },
+        body: {},
+      } as any,
+      mockRes(),
+      next
+    );
+    expect(next).toHaveBeenCalledWith(boom);
   });
 
   it('getRunning responds with null when nothing is running', async () => {

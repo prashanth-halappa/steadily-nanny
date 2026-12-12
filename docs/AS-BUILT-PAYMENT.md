@@ -64,7 +64,11 @@ so neither side can see what changed or what it cost.
 | Voided entry | **No** — `TimeEntryNotEditableError('week_approved')` |
 | Correction | **No** — touches `payments` only |
 | **Clock-out into an approved week** | The figure does not change — **the approval is revoked.** Status flips back, snapshot nulls, parent learns by push. Deliberate: *"a clock-out must never fail because a parent tapped Approve; the hours happened and must be recorded"* |
+| **Nanny adds forgotten hours to an approved week** (`createRetroactiveEntry`) | Unpaid: the figure does not change — **the approval is revoked**, exactly as a clock-out (status → `submitted`, snapshot nulls, receipt kept, parent pushed). Paid: **refused**, 409 `editableReason: 'week_paid'`; she is routed to the week thread instead |
+| **Parent adds hours for the nanny to an approved week** (`createEntryForCarer`) | Unpaid: approval revoked, as above. Paid: the figure and payments stand — the approval is kept and `hours_changed_after_payment_at` is raised, so the week shows the difference. Never refused for approval or payment state |
 | **Re-approval at a lower gross after payments exist** | **This one moves.** Approve → pay → reopen → re-approve lower. Payments survive; `balance_due_minor` goes negative. Consequence documented; see P1 |
+
+A parent add on a `queried` week moves it to `submitted`, same as a nanny add.
 
 ---
 

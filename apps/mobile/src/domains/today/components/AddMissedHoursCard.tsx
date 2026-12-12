@@ -13,13 +13,13 @@
  * `MissedHoursSheet` for why.
  */
 
-import type { Shift } from '@steadily-nanny/shared-types/schemas/shift.schema';
 import type { TimeEntry } from '@steadily-nanny/shared-types/schemas/timesheet.schema';
 import { SCHEDULED_SHIFT_STATUSES } from '@steadily-nanny/shared-types/uncoveredCare';
 import { Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/src/components/ui/button';
 import { Body, Small } from '@/src/components/ui/typography';
+import { unloggedShifts } from '@/src/domains/timesheet/utils/unloggedShifts';
 import {
   getWeekDates,
   getWeekStartISO,
@@ -30,10 +30,6 @@ import { addLocalDays, localDateInZone } from '@/src/lib/localDate';
 import { wallClockToUtcIso } from '@/src/lib/wallClock';
 import { useAuthStore } from '@/src/store/auth';
 import { MissedHoursSheet } from './MissedHoursSheet';
-
-/** "Was this shift on her schedule and did she log nothing against it" — a
- * day she worked on an unanswered ask is still a day of missing hours. */
-const SCHEDULED_STATUS_SET = new Set<string>(SCHEDULED_SHIFT_STATUSES);
 
 /** The days SHE has a live entry on. A voided entry is not a logged day. */
 function loggedDates(
@@ -66,22 +62,6 @@ function hasUnloggedDayInRange(
     if (!entryDates.has(day)) return true;
   }
   return false;
-}
-
-function hasMissedHoursDay(
-  shifts: readonly Shift[],
-  entries: readonly TimeEntry[],
-  currentUserId: string,
-  weekDates: readonly string[]
-): boolean {
-  const entryDates = loggedDates(entries, currentUserId);
-  return shifts.some(
-    shift =>
-      SCHEDULED_STATUS_SET.has(shift.status) &&
-      shift.carer_id === currentUserId &&
-      weekDates.includes(shift.local_date) &&
-      !entryDates.has(shift.local_date)
-  );
 }
 
 interface AddMissedHoursCardProps {
@@ -174,13 +154,16 @@ export function AddMissedHoursCard({
       return false;
     }
     const entries = entriesQuery.data ?? [];
+    // Per-SHIFT, ENDED only (MASTER R8). Statuses stay SCHEDULED_SHIFT_STATUSES:
+    // a day worked on an unanswered (pending) ask is still a day of missing hours.
     if (
-      hasMissedHoursDay(
+      unloggedShifts(
         shiftsQuery.data ?? [],
         entries,
         currentUserId,
-        weekDates
-      )
+        Date.now(),
+        SCHEDULED_SHIFT_STATUSES
+      ).some(shift => weekDates.includes(shift.local_date))
     ) {
       return true;
     }

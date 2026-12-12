@@ -86,7 +86,7 @@ import {
   weeksBetween,
 } from '../utils/week';
 import { HoursWeekSkeleton } from './HoursWeekSkeleton';
-import { NannyWeekView } from './NannyWeekView';
+import { NannyWeekView, type OpenAddHoursSignal } from './NannyWeekView';
 import { ParentWeekView } from './ParentWeekView';
 
 // Neither `/time-entries` nor `/timesheets` bounds how far back `week_start`
@@ -164,23 +164,36 @@ export function HoursScreen() {
     weekStart?: string | string[];
     breakdown?: string | string[];
     householdId?: string | string[];
+    shiftId?: string | string[];
+    localDate?: string | string[];
   }>();
   const householdIdFromRoute = normalizeSearchParam(searchParams.householdId);
   // ABOVE the weekStart consume effect on purpose — see the module header.
   const { notMember } = useDeepLinkHousehold(searchParams.householdId);
   const weekStartFromRoute = normalizeSearchParam(searchParams.weekStart);
   const wantsBreakdown = normalizeSearchParam(searchParams.breakdown) === '1';
+  // `missed_hours_reminder` also names the shift (and its local date) so the
+  // week can open the add-hours sheet on it. `localDate` is only a sanity
+  // check on `shiftId` and is cleared with it.
+  const shiftIdFromRoute =
+    normalizeSearchParam(searchParams.shiftId) || undefined;
+  const localDateFromRoute = normalizeSearchParam(searchParams.localDate);
   const validWeekStart =
     typeof weekStartFromRoute === 'string' &&
     ISO_DATE_RE.test(weekStartFromRoute)
       ? weekStartFromRoute
       : undefined;
 
-  // A single "now" snapshot per screen render pass, not a live ticker — the
-  // Hours screen shows history, not the Today card's live timer. Recomputed
-  // whenever the screen remounts (tab focus), which is close enough for a
-  // "so far today" figure that isn't the headline feature here.
-  const nowMs = useMemo(() => Date.now(), []);
+  // A "now" snapshot, not a live ticker — the Hours screen shows history, not
+  // the Today card's live timer. The tab never unmounts, so it is refreshed
+  // each time the screen gains focus: otherwise a shift that ended after the
+  // tab first mounted would still count as not ended.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useFocusEffect(
+    useCallback(() => {
+      setNowMs(Date.now());
+    }, [])
+  );
   const currentWeekStartISO = useMemo(
     () => getWeekStartISO(new Date(), timezone, weekStartsOn),
     [timezone, weekStartsOn]
@@ -199,6 +212,10 @@ export function HoursScreen() {
   // opened later must re-open the breakdown, and a flag already sitting at
   // `true` would swallow that silently.
   const [openBreakdownSignal, setOpenBreakdownSignal] = useState(0);
+  // Same idea for the missed-hours push: the nonce lets a repeat push for the
+  // same shift re-open the sheet. Only the nanny view receives it.
+  const [openAddHoursSignal, setOpenAddHoursSignal] =
+    useState<OpenAddHoursSignal | null>(null);
 
   // One-shot: apply a valid weekStart into local state, then clear it from the
   // route so a later Hours visit (tab stays mounted) cannot reopen it.
@@ -207,7 +224,7 @@ export function HoursScreen() {
   // Do not reset userWeekOffset when the param disappears — that would jump
   // back to the current week immediately after the deep link lands.
   useEffect(() => {
-    if (!validWeekStart && !wantsBreakdown) return;
+    if (!validWeekStart && !wantsBreakdown && !shiftIdFromRoute) return;
     // The deep-linked household has not landed yet: `currentWeekStartISO`
     // still belongs to the household she was on, so an offset taken now
     // would be measured off the wrong anchor — and clearing the param would
@@ -221,16 +238,36 @@ export function HoursScreen() {
     ) {
       return;
     }
-    if (validWeekStart) {
+    // No weekStart on a shift link means the current week.
+    const signalWeekStart = validWeekStart ?? currentWeekStartISO;
+    if (validWeekStart || shiftIdFromRoute) {
       setUserWeekOffset(
-        weekOffsetFromSearchParam(validWeekStart, currentWeekStartISO)
+        weekOffsetFromSearchParam(signalWeekStart, currentWeekStartISO)
       );
     }
     if (wantsBreakdown) setOpenBreakdownSignal(signal => signal + 1);
-    router.setParams({ weekStart: undefined, breakdown: undefined });
+    if (
+      shiftIdFromRoute &&
+      (!localDateFromRoute ||
+        getWeekDates(signalWeekStart).includes(localDateFromRoute))
+    ) {
+      setOpenAddHoursSignal(prev => ({
+        shiftId: shiftIdFromRoute,
+        weekStart: signalWeekStart,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+    }
+    router.setParams({
+      weekStart: undefined,
+      breakdown: undefined,
+      shiftId: undefined,
+      localDate: undefined,
+    });
   }, [
     validWeekStart,
     wantsBreakdown,
+    shiftIdFromRoute,
+    localDateFromRoute,
     currentWeekStartISO,
     router,
     householdIdFromRoute,
@@ -445,6 +482,7 @@ export function HoursScreen() {
           isPastMember={isReadOnly}
           readOnly={isReadOnly}
           openBreakdownSignal={openBreakdownSignal}
+          openAddHoursSignal={openAddHoursSignal}
         />
       )}
     </View>

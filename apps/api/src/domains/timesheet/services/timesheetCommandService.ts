@@ -30,11 +30,15 @@
 
 import { PUSH_NOTIFICATION_TYPES } from '@steadily-nanny/shared-types/schemas/notification.schema';
 import { MAX_MONEY_MINOR } from '@steadily-nanny/shared-types/schemas/payArrangement.schema';
-import type { WeekEarnings } from '@steadily-nanny/shared-types/schemas/timesheet.schema';
+import type {
+  TimeEntryAddedByRole,
+  WeekEarnings,
+} from '@steadily-nanny/shared-types/schemas/timesheet.schema';
 import {
   EARNINGS_LINE_KINDS,
   EARNINGS_RESULT_STATUSES,
   MAX_SESSION_SPAN_MS,
+  TIME_ENTRY_ADDED_BY_ROLES,
   WeekEarningsSchema,
 } from '@steadily-nanny/shared-types/schemas/timesheet.schema';
 import { logger } from '../../../middlewares/logger';
@@ -44,7 +48,9 @@ import {
   HouseholdRepository,
 } from '../../household';
 import { syncShiftInBackground } from '../../liveActivity/services/shiftLiveActivityService';
+import { createNotificationI18n } from '../../notification/i18n';
 import {
+  type NotifyHouseholdParentsOptions,
   notifyHouseholdParents,
   notifyUser,
 } from '../../notification/services/householdPush';
@@ -92,6 +98,7 @@ import {
   TimesheetRepository,
   type TimesheetRow,
 } from '../repositories/timesheetRepository';
+import type { CreateTimeEntryForCarerInput } from '../schemas';
 import type {
   AddTimesheetThreadMessageInput,
   ApproveTimesheetInput,
@@ -143,7 +150,11 @@ export interface CancellationPaidShiftInput {
 /** Injectable push seam — defaults to the fire-and-forget household helpers. */
 export interface TimesheetPushNotifier {
   notifyUser: (userId: string, payload: PushPayload) => void;
-  notifyHouseholdParents: (householdId: string, payload: PushPayload) => void;
+  notifyHouseholdParents: (
+    householdId: string,
+    payload: PushPayload,
+    options?: NotifyHouseholdParentsOptions
+  ) => void;
 }
 
 /**
@@ -174,6 +185,9 @@ const CLOCK_IN_MATCH_TOLERANCE_MS = 2 * 60 * 60 * 1000;
  * profile and a since-deleted one read identically.
  */
 const UNNAMED_CARER_DISPLAY_NAME = 'Carer';
+
+/** `added_by_display_name` (and push copy) for a parent with no profile name. */
+const UNNAMED_PARENT_DISPLAY_NAME = 'A parent';
 
 /**
  * How far ahead of the server's clock a client-supplied `clock_out_at` (or
@@ -1060,20 +1074,8 @@ export class TimesheetCommandService {
   }
 
   /**
-   * Forgotten clock-in recovery: create a finished `worked` entry in one
-   * shot. Lands `submitted` immediately (there is no separate submit step —
-   * same honesty as clock-out) and rolls into the week total via
-   * `rollUpIntoTimesheet`.
-   *
-   * Constraints mirror the correction path:
-   * - `assertClockOrder` (out after in, not in the future)
-   * - both ends must fall in the same household-local week (roll-up only
-   *   recomputes one week)
-   * - blocked once that week is `approved` (same policy as
-   *   `recordCancellationPaidEntry` — never silently un-approve via roll-up)
-   * - written as `submitted`, never `running`, so it never contends with
-   *   `time_entries_one_running_per_carer` even if the carer is currently
-   *   clocked in on a different session
+   * Forgotten clock-in recovery, by the nanny for herself. Carer (nanny)
+   * only; everything else is `writeAddedEntry`.
    */
   async createRetroactiveEntry(
     userId: string,
@@ -1086,21 +1088,86 @@ export class TimesheetCommandService {
     if (!membership || !CARER_ROLES.has(membership.role)) {
       throw new NotACarerError(input.household_id, membership?.role ?? 'none');
     }
+    return this.writeAddedEntry(
+      { userId, role: TIME_ENTRY_ADDED_BY_ROLES.CARER },
+      input.household_id,
+      userId,
+      input
+    );
+  }
 
+  /**
+   * A parent (owner/parent) adds hours on behalf of the household's nanny.
+   * `carer_id` must be an ACTIVE nanny of this household. Every guard of the
+   * nanny path applies, evaluated against `carer_id`, except one: a parent
+   * add is never refused for the week's approval or payment state — on a
+   * paid week the roll-up keeps the approval and raises the
+   * changed-after-payment flag.
+   */
+  async createEntryForCarer(
+    userId: string,
+    householdId: string,
+    input: CreateTimeEntryForCarerInput
+  ): Promise<TimeEntry> {
+    await this.assertWriteMember(userId, householdId);
+    const carer = await this.memberRepo.findActiveMembership(
+      householdId,
+      input.carer_id
+    );
+    if (!carer || !CARER_ROLES.has(carer.role)) {
+      throw new NotACarerError(householdId, carer?.role ?? 'none');
+    }
+    return this.writeAddedEntry(
+      { userId, role: TIME_ENTRY_ADDED_BY_ROLES.PARENT },
+      householdId,
+      input.carer_id,
+      input
+    );
+  }
+
+  /**
+   * The one create path behind both "add hours" entry points: a finished
+   * `worked` entry written in one shot, `submitted` immediately (no separate
+   * submit step — same honesty as clock-out), rolled into the week total.
+   * Callers have already checked who `actor` is.
+   *
+   * Constraints mirror the correction path:
+   * - `assertClockOrder` (out after in, not in the future, ≤ 16h)
+   * - both ends in the same household-local week (roll-up recomputes one)
+   * - an APPROVED week: the nanny is refused only once it has been paid
+   *   (`week_paid`); unpaid, the roll-up demotes it to `submitted` and keeps
+   *   the approval as a receipt. A parent is never refused here.
+   * - written as `submitted`, never `running`, so it never contends with
+   *   `time_entries_one_running_per_carer`
+   * - provenance (`added_by_*`) is stamped on insert and never rewritten
+   */
+  private async writeAddedEntry(
+    actor: { userId: string; role: TimeEntryAddedByRole },
+    householdId: string,
+    carerId: string,
+    input: {
+      clock_in_at: string;
+      clock_out_at: string;
+      break_minutes?: number;
+      note?: string;
+      shift_id?: string;
+    }
+  ): Promise<TimeEntry> {
+    const byParent = actor.role === TIME_ENTRY_ADDED_BY_ROLES.PARENT;
     const { clockInAt, clockOutAt } = this.assertClockOrder(
       input.clock_in_at,
       input.clock_out_at
     );
 
-    const household = await this.householdRepo.findById(input.household_id);
+    const household = await this.householdRepo.findById(householdId);
     const timeZone = household?.timezone ?? 'UTC';
     // Same hard block as `clockIn` — asked about the day the HOURS fall on,
     // not today. Without it "Add missed hours" is a silent bypass of A1 (§3's
     // footnote), which is the whole reason the guard is a policy on time
     // records rather than a button state.
     await this.termsGate.assertAgreed(
-      input.household_id,
-      userId,
+      householdId,
+      carerId,
       localDateOf(new Date(clockInAt), timeZone)
     );
     const weekStartsOn = household?.week_starts_on ?? DEFAULT_WEEK_STARTS_ON;
@@ -1115,20 +1182,32 @@ export class TimesheetCommandService {
       });
     }
 
-    const timesheet = await this.timesheetRepo.findByWeek(
-      input.household_id,
-      userId,
-      weekStart
-    );
-    if (timesheet?.status === 'approved') {
-      throw new TimeEntryNotEditableError('new', 'week_approved');
+    if (!byParent) {
+      const timesheet = await this.timesheetRepo.findByWeek(
+        householdId,
+        carerId,
+        weekStart
+      );
+      // ponytail: pre-read — a payment committing between here and the
+      // roll-up lets this add land on a paid week; the roll-up then keeps the
+      // approval and raises the changed-after-payment flag, so money stays
+      // right. Airtight upgrade: db.batch([INSERT … SELECT … WHERE NOT
+      // EXISTS(payments), rollUp]) with a JS-computed total.
+      if (
+        timesheet?.status === 'approved' &&
+        (await this.payments.listForTimesheet(timesheet.id)).length > 0
+      ) {
+        throw new TimeEntryNotEditableError('new', 'week_paid');
+      }
     }
 
     await this.assertNoOverlap(
-      input.household_id,
-      userId,
+      householdId,
+      carerId,
       clockInAt,
-      clockOutAt
+      clockOutAt,
+      undefined,
+      byParent
     );
 
     let shiftId: string | null = null;
@@ -1136,17 +1215,22 @@ export class TimesheetCommandService {
     if (input.shift_id) {
       await this.assertShiftBelongsToCarer(
         input.shift_id,
-        input.household_id,
-        userId
+        householdId,
+        carerId
       );
       shiftId = input.shift_id;
       scheduledMinutes = await this.freezeScheduledMinutes(shiftId);
     }
 
-    const carerDisplayName = await this.resolveCarerDisplayName(userId);
+    const carerProfile = await this.userService.getProfileById(carerId);
+    const carerDisplayName = carerProfile?.name ?? UNNAMED_CARER_DISPLAY_NAME;
+    const addedByName = byParent
+      ? ((await this.userService.getProfileById(actor.userId))?.name ??
+        UNNAMED_PARENT_DISPLAY_NAME)
+      : carerDisplayName;
     const created = await this.timeEntryRepo.createSubmitted({
-      household_id: input.household_id,
-      carer_id: userId,
+      household_id: householdId,
+      carer_id: carerId,
       carer_display_name: carerDisplayName,
       shift_id: shiftId,
       clock_in_at: clockInAt,
@@ -1157,9 +1241,73 @@ export class TimesheetCommandService {
       kind: 'worked',
       status: 'submitted',
       note: input.note ?? null,
+      added_by_role: actor.role,
+      added_by_user_id: actor.userId,
+      added_by_display_name: addedByName,
     });
-    await this.rollUpIntoTimesheet(created, userId);
+    const parent = byParent
+      ? { userId: actor.userId, name: addedByName }
+      : undefined;
+    const timesheetId = await this.rollUpIntoTimesheet(
+      created,
+      carerId,
+      parent
+    );
+    if (byParent && timesheetId) {
+      this.notifyCarerOfParentAdd(
+        created,
+        weekStart,
+        timesheetId,
+        addedByName,
+        carerProfile?.preferred_locale ?? undefined
+      );
+    }
     return created;
+  }
+
+  /**
+   * `hours_added_by_parent` — the nanny learns hours were recorded for her.
+   * Localized through the push catalogue in HER locale (hours and date too).
+   * Fire-and-forget behind a try/catch: the hours are already written.
+   */
+  private notifyCarerOfParentAdd(
+    entry: TimeEntry,
+    weekStart: string,
+    timesheetId: string,
+    parentName: string,
+    locale: string | undefined
+  ): void {
+    try {
+      const { t } = createNotificationI18n(locale);
+      const date = new Intl.DateTimeFormat(locale === 'es' ? 'es' : 'en-US', {
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'UTC',
+      }).format(new Date(`${entry.local_date}T12:00:00Z`));
+      this.push.notifyUser(entry.carer_id as string, {
+        title: t('hoursAddedByParent.title'),
+        body: t('hoursAddedByParent.body', {
+          name: parentName,
+          hours: formatPushHours(
+            computeWorkedMinutes(
+              entry.clock_in_at as string,
+              entry.clock_out_at as string,
+              entry.break_minutes
+            )
+          ),
+          date,
+        }),
+        data: {
+          type: PUSH_NOTIFICATION_TYPES.HOURS_ADDED_BY_PARENT,
+          householdId: entry.household_id,
+          weekStart,
+          timesheetId,
+          timeEntryId: entry.id,
+        },
+      });
+    } catch {
+      // A dead push service must never fail hours that were recorded.
+    }
   }
 
   /**
@@ -1187,9 +1335,10 @@ export class TimesheetCommandService {
    * shift accept path swallowing the error) leave the carer owed money with
    * no entry.
    *
-   * Approved-week policy matches `createRetroactiveEntry`: block the write
-   * with `TimeEntryNotEditableError` rather than inserting and letting
-   * `rollUpIntoTimesheet` silently un-approve the week.
+   * Approved weeks: block the write with `TimeEntryNotEditableError`
+   * rather than inserting and letting `rollUpIntoTimesheet` silently
+   * un-approve the week. (The "add hours" paths differ on purpose — see
+   * `writeAddedEntry`.)
    *
    * Exported at module scope as `recordCancellationPaidEntry` for the
    * orchestrator to wire into shift paid-cancel accept — do not duplicate
@@ -1263,7 +1412,7 @@ export class TimesheetCommandService {
 
     // Approved-week guard, AFTER the arithmetic and against EVERY fragment's
     // own week — the household's own first day, same as roll-ups /
-    // createRetroactiveEntry. Checking only the window's start week was safe
+    // writeAddedEntry. Checking only the window's start week was safe
     // while a cancellation was one row; an overnight window reaches the
     // following week, and `rollUpIntoTimesheet` un-approves whatever week it
     // lands on UNCONDITIONALLY — nulling the frozen gross a parent signed off.
@@ -1854,7 +2003,10 @@ export class TimesheetCommandService {
     carerId: string,
     clockInAt: string,
     clockOutAt: string | null,
-    excludeEntryId?: string
+    excludeEntryId?: string,
+    // A parent writing for the nanny must not learn the times of her work
+    // for ANOTHER household: the refusal stays, the details go.
+    redactOtherHouseholds = false
   ): Promise<void> {
     const inMs = new Date(clockInAt).getTime();
     const outMs = clockOutAt === null ? null : new Date(clockOutAt).getTime();
@@ -1882,6 +2034,9 @@ export class TimesheetCommandService {
       // to have free.
       if (other.kind !== 'worked' && other.household_id !== householdId) {
         continue;
+      }
+      if (redactOtherHouseholds && other.household_id !== householdId) {
+        throw new TimeEntryOverlapError();
       }
       throw new TimeEntryOverlapError({
         clockInAt,
@@ -2738,8 +2893,11 @@ export class TimesheetCommandService {
    */
   private async rollUpIntoTimesheet(
     entry: TimeEntry,
-    carerId: string
-  ): Promise<void> {
+    carerId: string,
+    // Set when a PARENT added the hours: the parents' push names them and
+    // skips them. Returns the week's timesheet id.
+    addedByParent?: { userId: string; name: string }
+  ): Promise<string | undefined> {
     if (!entry.clock_in_at || !entry.clock_out_at) {
       return; // defensive — clockOut always sets both before calling this
     }
@@ -2784,8 +2942,11 @@ export class TimesheetCommandService {
       // A week CREATED `submitted` is the other way into that status, and
       // the parent's first notice that hours exist at all — the only other
       // signal is `reminderJob`'s 09:00 digest the next morning.
-      this.notifyParentsOfSubmission(entry, weekStart, created.id);
-      return;
+      this.notifyParentsOfSubmission(entry, weekStart, created.id, {
+        demoted: false,
+        addedByParent,
+      });
+      return created.id;
     }
 
     // A fresh 'open' timesheet becomes 'submitted' on its first hours and
@@ -2856,8 +3017,13 @@ export class TimesheetCommandService {
     // adds the one case a pre-read cannot see: an approve that landed between
     // the read and this write, on a week that had already been paid.
     if (rolled.status === 'approved' || newlySubmitted || reopening) {
-      this.notifyParentsOfSubmission(entry, weekStart, existing.id);
+      this.notifyParentsOfSubmission(entry, weekStart, existing.id, {
+        demoted:
+          existing.status === 'approved' && rolled.status === 'submitted',
+        addedByParent,
+      });
     }
+    return existing.id;
   }
 
   /**
@@ -2888,19 +3054,40 @@ export class TimesheetCommandService {
   private notifyParentsOfSubmission(
     entry: TimeEntry,
     weekStart: string,
-    timesheetId: string
+    timesheetId: string,
+    {
+      demoted,
+      addedByParent,
+    }: { demoted: boolean; addedByParent?: { userId: string; name: string } }
   ): void {
+    const carerName = entry.carer_display_name ?? 'Your carer';
+    // Never say the nanny logged hours a parent added. A demotion is the week
+    // coming back from `approved`: say so, the parent already signed it once.
+    const body = addedByParent
+      ? `${addedByParent.name} added hours for ${carerName}${demoted ? ' on a week you approved' : ''}.`
+      : demoted
+        ? `${carerName} logged more hours on a week you approved.`
+        : `${carerName} logged hours for this week.`;
+    const payload: PushPayload = {
+      title: demoted ? 'Week needs approval again' : 'Hours submitted',
+      body,
+      data: {
+        type: PUSH_NOTIFICATION_TYPES.TIMESHEET_SUBMITTED,
+        householdId: entry.household_id,
+        weekStart,
+        timesheetId,
+      },
+    };
     try {
-      this.push.notifyHouseholdParents(entry.household_id, {
-        title: 'Hours submitted',
-        body: `${entry.carer_display_name ?? 'Your carer'} logged hours for this week.`,
-        data: {
-          type: PUSH_NOTIFICATION_TYPES.TIMESHEET_SUBMITTED,
-          householdId: entry.household_id,
-          weekStart,
-          timesheetId,
-        },
-      });
+      // The options arg only when there is one: existing callers' exact
+      // two-argument assertions describe the nanny paths.
+      if (addedByParent) {
+        this.push.notifyHouseholdParents(entry.household_id, payload, {
+          excludeUserId: addedByParent.userId,
+        });
+      } else {
+        this.push.notifyHouseholdParents(entry.household_id, payload);
+      }
     } catch {
       // notifyHouseholdParents is sync fire-and-forget; swallow any
       // unexpected throw so a dead push service cannot reject real hours.

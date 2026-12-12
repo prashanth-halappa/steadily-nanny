@@ -43,6 +43,11 @@ interface TimeRangePickerProps {
   /** Nominal local wall-clock time, "HH:MM" (24-hour). */
   end: string;
   onChange: (start: string, end: string) => void;
+  /**
+   * Accept an end earlier than the start (read by the caller as the next
+   * day). Equal times are still an error. Default off.
+   */
+  allowEndBeforeStart?: boolean;
   testID?: string;
 }
 
@@ -50,11 +55,14 @@ export function TimeRangePicker({
   start,
   end,
   onChange,
+  allowEndBeforeStart = false,
   testID,
 }: TimeRangePickerProps) {
   const { t } = useTranslation('common');
   const baseTestID = testID ?? DEFAULT_TEST_ID;
-  const rangeError = !isEndAfterStart(start, end);
+  const rangeError = allowEndBeforeStart
+    ? start === end
+    : !isEndAfterStart(start, end);
 
   // The event param's real type lives in the native module's own (untranspilable
   // under bun:test) source — see the module doc comment. We only need `date`.

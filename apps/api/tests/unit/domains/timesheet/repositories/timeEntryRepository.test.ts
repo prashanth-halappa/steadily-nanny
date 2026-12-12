@@ -20,6 +20,7 @@ let t: TestDb;
 let TimeEntryRepository: typeof import('../../../../../src/domains/timesheet/repositories/timeEntryRepository').TimeEntryRepository;
 let AlreadyClockedInError: typeof import('../../../../../src/domains/timesheet/errors/timesheetErrors').AlreadyClockedInError;
 let CancellationPaidAlreadyRecordedError: typeof import('../../../../../src/domains/timesheet/errors/timesheetErrors').CancellationPaidAlreadyRecordedError;
+let TimeEntryOverlapError: typeof import('../../../../../src/domains/timesheet/errors/timesheetErrors').TimeEntryOverlapError;
 
 const H1 = 'h1';
 const H2 = 'h2';
@@ -34,10 +35,13 @@ beforeAll(async () => {
   ({ TimeEntryRepository } = await import(
     '../../../../../src/domains/timesheet/repositories/timeEntryRepository'
   ));
-  ({ AlreadyClockedInError, CancellationPaidAlreadyRecordedError } =
-    await import(
-      '../../../../../src/domains/timesheet/errors/timesheetErrors'
-    ));
+  ({
+    AlreadyClockedInError,
+    CancellationPaidAlreadyRecordedError,
+    TimeEntryOverlapError,
+  } = await import(
+    '../../../../../src/domains/timesheet/errors/timesheetErrors'
+  ));
 
   for (const id of [C1, C2]) {
     await t.db.insert(user).values({ id, name: id, email: `${id}@x.test` });
@@ -108,6 +112,12 @@ describe('clockIn', () => {
       status: 'running',
     });
     expect(row).toMatchObject({ status: 'running', local_date: '2026-10-09' });
+    // A live clock-in is an observation, not an "added" claim.
+    expect(row).toMatchObject({
+      added_by_role: null,
+      added_by_user_id: null,
+      added_by_display_name: null,
+    });
   });
 
   it('turns the one-running-per-carer unique violation into AlreadyClockedInError', async () => {
@@ -207,6 +217,51 @@ describe('createSubmitted', () => {
       .createSubmitted(submitted({ break_minutes: -1 }))
       .catch(e => e);
     expect(err).toBeInstanceOf(DatabaseError);
+  });
+
+  it('persists added_by_role/user_id/display_name and returns them', async () => {
+    const row = await new TimeEntryRepository().createSubmitted(
+      submitted({
+        clock_in_at: '2026-09-20T08:00:00.000Z',
+        clock_out_at: '2026-09-20T12:00:00.000Z',
+        added_by_role: 'parent',
+        added_by_user_id: 'parent-1',
+        added_by_display_name: 'Pat Parent',
+      })
+    );
+    expect(row).toMatchObject({
+      added_by_role: 'parent',
+      added_by_user_id: 'parent-1',
+      added_by_display_name: 'Pat Parent',
+    });
+  });
+
+  it('leaves added_by_* null when omitted (cancellation-pay rows)', async () => {
+    const row = await new TimeEntryRepository().createSubmitted(
+      submitted({
+        kind: 'cancellation_paid',
+        clock_in_at: '2026-09-21T08:00:00.000Z',
+        clock_out_at: '2026-09-21T12:00:00.000Z',
+      })
+    );
+    expect(row).toMatchObject({
+      added_by_role: null,
+      added_by_user_id: null,
+      added_by_display_name: null,
+    });
+  });
+
+  it('an overlapping worked row throws TimeEntryOverlapError, not DatabaseError', async () => {
+    const repo = new TimeEntryRepository();
+    const span = submitted({
+      clock_in_at: '2026-09-22T08:00:00.000Z',
+      clock_out_at: '2026-09-22T12:00:00.000Z',
+    });
+    await repo.createSubmitted(span);
+    const err = await repo
+      .createSubmitted({ ...span, clock_in_at: '2026-09-22T10:00:00.000Z' })
+      .catch(e => e);
+    expect(err).toBeInstanceOf(TimeEntryOverlapError);
   });
 });
 

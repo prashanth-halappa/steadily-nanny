@@ -28,7 +28,11 @@ interface ErrorLike {
         code?: string;
         // `reason` is the error CODE; `editableReason` is which of the four
         // not-editable refusals it actually was. See `getTimeEntryEditErrorKey`.
-        metadata?: { reason?: string; editableReason?: string };
+        metadata?: {
+          reason?: string;
+          editableReason?: string;
+          overlappingEntryId?: string;
+        };
       };
     };
   };
@@ -103,6 +107,17 @@ export function isClockOutConflictError(error: unknown): boolean {
   return message.includes('not running');
 }
 
+/** 409 `TIME_ENTRY_NOT_EDITABLE` with `editableReason: 'week_paid'`. */
+export function isWeekPaidError(error: unknown): boolean {
+  const err = asErrorLike(error);
+  const metadata = err.response?.data?.error?.metadata;
+  return (
+    err.response?.status === 409 &&
+    metadata?.reason === 'TIME_ENTRY_NOT_EDITABLE' &&
+    metadata?.editableReason === 'week_paid'
+  );
+}
+
 /**
  * The ways the server refuses a correction (Daylight UX P0-2), mapped to a
  * specific `errors` key each. The generic "that conflicts with the current
@@ -112,7 +127,13 @@ export function isClockOutConflictError(error: unknown): boolean {
  * week-crossing finish needs a different entry entirely — so the last two
  * get their own copy rather than folding into `invalidClockTimes`.
  */
-export function getTimeEntryEditErrorKey(error: unknown): string | undefined {
+export function getTimeEntryEditErrorKey(
+  error: unknown,
+  // `onBehalf`: a parent adding hours for the nanny. The terms refusal then
+  // gets a parent sentence — "Clock-in opens when terms are agreed" is the
+  // nanny's, and says nothing a parent can act on.
+  options?: { onBehalf?: boolean }
+): string | undefined {
   const err = asErrorLike(error);
   const reason = err.response?.data?.error?.metadata?.reason;
   // The SUB-reason, and the whole bug this function used to have. A
@@ -135,6 +156,9 @@ export function getTimeEntryEditErrorKey(error: unknown): string | undefined {
     if (editableReason === 'week_approved') {
       return 'errors:entryNotEditableApproved';
     }
+    // A nanny's add to a week that already has a payment. Her way forward is
+    // the family, not a retry — the sheet offers it beside this sentence.
+    if (editableReason === 'week_paid') return 'errors:entryNotEditablePaid';
     if (editableReason === 'cancellation_paid') {
       return 'errors:entryNotEditableCancelled';
     }
@@ -149,7 +173,20 @@ export function getTimeEntryEditErrorKey(error: unknown): string | undefined {
   // `clockIn`, so every correction sheet can meet this 409 too. It gets the
   // blocked card's own sentence, never a code and never "forbidden".
   if (err.response?.status === 409 && reason === 'TERMS_NOT_AGREED') {
-    return 'errors:termsNotAgreed';
+    return options?.onBehalf
+      ? 'errors:termsNotAgreedForCarer'
+      : 'errors:termsNotAgreed';
+  }
+  // The server withholds the clashing entry's times when it is in another
+  // household. "Try again" would loop a parent forever; the nanny is the one
+  // who can see that entry.
+  if (
+    options?.onBehalf &&
+    status === 409 &&
+    reason === 'TIME_ENTRY_OVERLAPS' &&
+    !err.response?.data?.error?.metadata?.overlappingEntryId
+  ) {
+    return 'errors:entryOverlapsForCarer';
   }
   if (err.response?.status !== 400) return undefined;
   if (reason === 'CLOCK_SPAN_TOO_LONG') return 'errors:clockSpanTooLong';

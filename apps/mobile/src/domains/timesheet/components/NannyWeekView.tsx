@@ -48,9 +48,10 @@
  */
 import { FlashList } from '@shopify/flash-list';
 import type { Payment } from '@steadily-nanny/shared-types/schemas/payment.schema';
+import type { Shift } from '@steadily-nanny/shared-types/schemas/shift.schema';
 import type { Href } from 'expo-router';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { SCREEN_CONTENT_STYLE } from '@/lib/design-tokens';
@@ -60,7 +61,7 @@ import { ErrorState } from '@/src/components/custom/ErrorState';
 import { Button } from '@/src/components/ui/button';
 import { ReceiptCard } from '@/src/components/ui/receipt-card';
 import { Text } from '@/src/components/ui/text';
-import { Caption } from '@/src/components/ui/typography';
+import { Caption, Small } from '@/src/components/ui/typography';
 import { ExpenseAddSheet } from '@/src/domains/expenses/components/ExpenseAddSheet';
 import { ExpensesListCard } from '@/src/domains/expenses/components/ExpensesListCard';
 import { ReimbursementsCard } from '@/src/domains/expenses/components/ReimbursementsCard';
@@ -73,6 +74,10 @@ import {
   ClockOutSheet,
   type ClockOutSheetSubmitInput,
 } from '@/src/domains/today/components/ClockOutSheet';
+import {
+  type MissedHoursDraft,
+  MissedHoursSheet,
+} from '@/src/domains/today/components/MissedHoursSheet';
 import { useAddTimesheetThreadMessage } from '@/src/hooks/mutations/useAddTimesheetThreadMessage';
 import { useCreateExpense } from '@/src/hooks/mutations/useCreateExpense';
 import { useUpdateExpense } from '@/src/hooks/mutations/useUpdateExpense';
@@ -96,18 +101,28 @@ import { addLocalDays, localDateInZone } from '@/src/lib/localDate';
 import { formatMoney } from '@/src/lib/money';
 import { useIsOnline } from '@/src/lib/network';
 import { showSuccessToast } from '@/src/lib/toast';
-import { wallClockToUtcIso } from '@/src/lib/wallClock';
+import { utcIsoToWallClockHHMM, wallClockToUtcIso } from '@/src/lib/wallClock';
 import { useAuthStore } from '@/src/store/auth';
 import type { TimeEntry } from '../types';
-import { formatDuration, formatOvertimeDelta } from '../utils/duration';
+import { defaultAddHoursDraft } from '../utils/addHoursDraft';
+import {
+  formatClockTime,
+  formatDuration,
+  formatOvertimeDelta,
+} from '../utils/duration';
 import {
   formatEarningsDuration,
   formatEarningsLongDate,
 } from '../utils/earningsFormat';
+import { lateEntriesAddedBy } from '../utils/entryEdited';
 import { scheduledMinutesFor, sumEntryMinutes } from '../utils/entryMinutes';
 import { derivePaidState, deriveReopenedPaidState } from '../utils/paidState';
 import { useReopenedNotice } from '../utils/reopenedNotice';
 import { describeTimeEntryWriteError } from '../utils/timeEntryWriteError';
+import {
+  findUncoveredShiftById,
+  shiftsOnEmptyDays,
+} from '../utils/unloggedShifts';
 import { DEFAULT_WEEK_STARTS_ON } from '../utils/week';
 import { weekClosedReceipt } from '../utils/weekClosed';
 import { EarningsBreakdownSheet } from './EarningsBreakdownSheet';
@@ -122,6 +137,14 @@ import { WeekExportAction } from './WeekExportAction';
 import { WeekMoneyCard } from './WeekMoneyCard';
 import { WeekQueryThread } from './WeekQueryThread';
 import { WeekTotal } from './WeekTotal';
+
+/** Set by `HoursScreen` each time a missed-hours push is consumed. A nonce,
+ * like `openBreakdownSignal`, so a repeat push for the same shift re-fires. */
+export interface OpenAddHoursSignal {
+  shiftId: string;
+  weekStart: string;
+  nonce: number;
+}
 
 interface NannyWeekViewProps {
   householdId: string;
@@ -151,6 +174,10 @@ interface NannyWeekViewProps {
    * payment opened later must re-open the breakdown, and a flag already
    * sitting at `true` would swallow that. */
   openBreakdownSignal?: number;
+  /** Bumped by `HoursScreen` when it consumes a missed-hours push: open the
+   * add sheet prefilled from that shift, once per nonce, if it is still
+   * unlogged and the week can take it. */
+  openAddHoursSignal?: OpenAddHoursSignal | null;
 }
 
 export function NannyWeekView({
@@ -167,12 +194,14 @@ export function NannyWeekView({
   readOnly = false,
   isPastMember = false,
   openBreakdownSignal = 0,
+  openAddHoursSignal = null,
 }: NannyWeekViewProps) {
   const { t } = useTranslation('hours');
   const { t: tCommon } = useTranslation('common');
   const { t: tExpenses } = useTranslation('expenses');
   const { t: tErrors } = useTranslation('errors');
   const { t: tSchedule } = useTranslation('schedule');
+  const { t: tToday } = useTranslation('today');
   const router = useRouter();
   // Same tab-bar dead-zone fix as Settings (BUG1) — the Hours tab's
   // FlashList needs the same real clearance a fixed magic number can't give.
@@ -275,7 +304,37 @@ export function NannyWeekView({
   // §3.1. Null means closed; the object carries the sentence her message is
   // prefixed with — empty from the week, and the payment's date and amount
   // from a payment row, so the record says WHICH payment she meant.
-  const [flagSheet, setFlagSheet] = useState<{ prefix: string } | null>(null);
+  // `initialNote`/`title` only for the paid-week ask route: her draft lands
+  // in the composer visible and editable, under its own title.
+  const [flagSheet, setFlagSheet] = useState<{
+    prefix: string;
+    initialNote?: string;
+    title?: string;
+  } | null>(null);
+  // The add-hours sheet's prefill (mount-only sheet: rendered while set).
+  // `shiftId` only when opened from a specific shift.
+  const [addHours, setAddHours] = useState<{
+    date: string;
+    start: string;
+    end: string;
+    shiftId?: string;
+    // Hidden (not unmounted) while the ask composer it handed off to is up.
+    handedOff?: true;
+  } | null>(null);
+  // The handed-off add sheet leaves the tree once the composer has gone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the composer closing only.
+  useEffect(() => {
+    if (flagSheet === null) {
+      setAddHours(prev => (prev?.handedOff ? null : prev));
+    }
+  }, [flagSheet === null]);
+  const openAddHoursFor = (shift: Shift) =>
+    setAddHours({
+      date: shift.local_date,
+      start: utcIsoToWallClockHHMM(shift.starts_at, timeZone),
+      end: utcIsoToWallClockHHMM(shift.ends_at, timeZone),
+      shiftId: shift.id,
+    });
   // She opened a thread on an approved week: §3's read-only rule relaxes
   // exactly this far and the composer comes back for the conversation that
   // resulted. Session-scoped on purpose — it is a fact about this visit, not
@@ -315,6 +374,51 @@ export function NannyWeekView({
   // §3 — fetched for every week, not only queried ones: the thread outlives
   // the query, and it renders NOTHING when empty.
   const threadQuery = useTimesheetThread(timesheet?.id ?? null);
+
+  // The missed-hours push (E). Once per nonce, and only once every read the
+  // decision rests on has settled — a sheet opened off a half-loaded week
+  // could prefill a shift she has since logged. Anything short of "still
+  // unlogged, still addable" lands her on the week and says nothing.
+  const handledAddHoursNonce = useRef<number | null>(null);
+  const paymentsSettled =
+    timesheet?.status !== 'approved' || !paymentsQuery.isPending;
+  const addHoursSignalReady =
+    entriesQuery.isSuccess &&
+    !shiftsQuery.isPending &&
+    !timesheetQuery.isPending &&
+    paymentsSettled;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the nonce and on the reads settling; everything else is READ at that moment, never tracked.
+  useEffect(() => {
+    const signal = openAddHoursSignal;
+    if (!signal || handledAddHoursNonce.current === signal.nonce) return;
+    // She paged away before it could be handled (HoursScreen sets the week
+    // and the signal together): drop it rather than ambush a later visit.
+    if (signal.weekStart !== weekStartISO) {
+      handledAddHoursNonce.current = signal.nonce;
+      return;
+    }
+    if (!addHoursSignalReady) return;
+    handledAddHoursNonce.current = signal.nonce;
+    const knownPaid =
+      timesheet?.status === 'approved' && (paymentsQuery.data?.length ?? 0) > 0;
+    if (readOnly || knownPaid || !shiftsQuery.isSuccess || !currentUserId) {
+      return;
+    }
+    const shift = findUncoveredShiftById(
+      shiftsQuery.data,
+      entriesQuery.data ?? [],
+      currentUserId,
+      signal.shiftId
+    );
+    if (!shift) return;
+    // Never a sheet over a sheet (GOLDEN-FIXES #40's family).
+    setEditing(null);
+    setFlagSheet(null);
+    setSelectedPaymentId(null);
+    setBreakdownWeek(null);
+    setIsAddExpenseVisible(false);
+    openAddHoursFor(shift);
+  }, [openAddHoursSignal?.nonce, addHoursSignalReady]);
   const addThreadMessage = useAddTimesheetThreadMessage();
 
   // Confirmation is the message appearing in the thread with her name and a
@@ -526,12 +630,43 @@ export function NannyWeekView({
     family: familyName,
   });
 
+  // A: her ended, scheduled shifts on days she logged nothing. A CLAIM
+  // ("not logged yet"), so only off a settled shifts read and a known user;
+  // otherwise the list is exactly what it was without them.
+  const unloggedByDate = new Map<string, Shift[]>();
+  if (!readOnly && shiftsQuery.isSuccess && currentUserId) {
+    for (const shift of shiftsOnEmptyDays(
+      shiftsQuery.data,
+      entries,
+      currentUserId,
+      nowMs
+    )) {
+      if (!weekDates.includes(shift.local_date)) continue;
+      unloggedByDate.set(shift.local_date, [
+        ...(unloggedByDate.get(shift.local_date) ?? []),
+        shift,
+      ]);
+    }
+  }
   const dayRows = weekDates
     .map(date => ({
       date,
       entries: entries.filter(entry => entry.local_date === date),
     }))
-    .filter(row => row.entries.length > 0 || row.date === todayISO);
+    .filter(
+      row =>
+        row.entries.length > 0 ||
+        row.date === todayISO ||
+        unloggedByDate.has(row.date)
+    );
+  // The standing action's draft; null (hidden) on a wholly future week.
+  const addHoursDraft = readOnly
+    ? null
+    : defaultAddHoursDraft(
+        weekDates,
+        todayISO,
+        utcIsoToWallClockHHMM(new Date(nowMs).toISOString(), timeZone)
+      );
 
   const earnings = timesheet?.earnings;
   const earningsOk = earnings && earnings.status === 'ok' ? earnings : null;
@@ -580,6 +715,18 @@ export function NannyWeekView({
   // Which day changed — free, and money-less: her own entries, filtered to
   // those written after the week was settled. Falls back to the settlement
   // stamp when nothing matches (a void is an update, not an insert).
+  // V19: who added the late hours — decided against `approved_at` on the
+  // paid shape, because the roll-up stamps the payment flag AFTER the insert
+  // (comparing to the flag finds nothing). Only this fork uses it; the date
+  // and hours below keep their own window. A nanny is never the "you" here.
+  const forkSince = isShapePaid ? (timesheet?.approved_at ?? null) : null;
+  const lateAddedBy = forkSince
+    ? lateEntriesAddedBy(
+        entries.filter(e => Date.parse(e.created_at) > Date.parse(forkSince)),
+        currentUserId
+      )
+    : null;
+  const adder = lateAddedBy && 'name' in lateAddedBy ? lateAddedBy.name : null;
   const changedDateLabel = changedSince
     ? formatEarningsLongDate(
         // `Date.parse`, not a string comparison: `created_at` arrives from
@@ -614,17 +761,32 @@ export function NannyWeekView({
           currency: earningsOk.currency,
         }
       : null;
+  const paidDeltaHours =
+    paidDelta && paidDelta.minutes > 0
+      ? formatEarningsDuration(paidDelta.minutes)
+      : null;
+  const changedDate = changedDateLabel ?? '';
+  const paidHeadline =
+    paidDeltaHours && changedDateLabel
+      ? adder
+        ? t('paidWeek.changedHeadlineNannyAddedBy', {
+            adder,
+            hours: paidDeltaHours,
+            date: changedDateLabel,
+          })
+        : t('paidWeek.changedHeadlineNanny', {
+            hours: paidDeltaHours,
+            date: changedDateLabel,
+          })
+      : adder
+        ? t('paidWeek.changedHeadlineNannyUnpricedAddedBy', {
+            adder,
+            date: changedDate,
+          })
+        : t('paidWeek.changedHeadlineNannyUnpriced', { date: changedDate });
   const weekChanged = isShapePaid
     ? {
-        headline:
-          paidDelta && paidDelta.minutes > 0 && changedDateLabel
-            ? t('paidWeek.changedHeadlineNanny', {
-                hours: formatEarningsDuration(paidDelta.minutes),
-                date: changedDateLabel,
-              })
-            : t('paidWeek.changedHeadlineNannyUnpriced', {
-                date: changedDateLabel ?? '',
-              }),
+        headline: paidHeadline,
         // A3: her approved total and its payments stand, so this figure is
         // the tail they do not cover — named, not left bare in the slot
         // that holds a whole-week total everywhere else on the screen.
@@ -661,12 +823,48 @@ export function NannyWeekView({
   // where money is actually stuck. "About", not "I haven't been paid for":
   // she states a fact and continues in her own words.
   const flagPrefix =
-    isShapePaid && paidDelta && paidDelta.minutes > 0 && changedDateLabel
-      ? t('thread.flagExtraHoursPrefix', {
-          hours: formatEarningsDuration(paidDelta.minutes),
-          date: changedDateLabel,
-        })
+    isShapePaid && paidDeltaHours && changedDateLabel
+      ? adder
+        ? t('thread.flagExtraHoursPrefixAddedBy', {
+            hours: paidDeltaHours,
+            adder,
+            date: changedDateLabel,
+          })
+        : t('thread.flagExtraHoursPrefix', {
+            hours: paidDeltaHours,
+            date: changedDateLabel,
+          })
       : '';
+
+  // D: what adding will do to this week, said BEFORE submit. Only off a
+  // known status and KNOWN payments (R6: paid = any payment row) — a paid
+  // week gets no note; its refusal routes her to the thread instead.
+  const addHoursWeekNote =
+    isApproved && !paymentsQuery.isPending && !paymentsQuery.isError
+      ? (paymentsQuery.data?.length ?? 0) === 0
+        ? tToday('missedHours.weekNoteApprovedNanny', { family: familyName })
+        : null
+      : null;
+  // HIDE the add sheet through `visible`, then open the composer. Never
+  // unmount it here: tearing down a presented iOS Modal in the tick another
+  // presents strands the second as an empty, touch-blocking window
+  // (GOLDEN-FIXES #1's family). Hiding lets RN finish the dismissal first —
+  // the same hand-off the payment sheet's flag makes. The effect by
+  // `addHours` unmounts it once the composer has gone.
+  const handleAskFamily = (draft: MissedHoursDraft) => {
+    const tz = timeZone;
+    const range = `${formatClockTime(wallClockToUtcIso(draft.date, draft.start, tz), tz)} – ${formatClockTime(wallClockToUtcIso(draft.date, draft.end, tz), tz)}`;
+    const prefill = t('thread.askToAddPrefill', {
+      date: formatEarningsLongDate(draft.date),
+      range,
+    });
+    setAddHours(prev => (prev ? { ...prev, handedOff: true } : prev));
+    setFlagSheet({
+      prefix: '',
+      initialNote: draft.note ? `${prefill} ${draft.note}` : prefill,
+      title: t('thread.askToAddTitle'),
+    });
+  };
 
   // TIER0-CX-SPEC.md §6.3/§7: the Reimbursements card is approved-only and
   // shares the week's currency — `earningsOk.currency` when a timesheet
@@ -745,6 +943,9 @@ export function NannyWeekView({
             timeZone={timeZone}
             onEditEntry={readOnly ? undefined : openEditor}
             timesheetStatus={timesheetStatusForDisplay}
+            viewerUserId={currentUserId}
+            unloggedShifts={unloggedByDate.get(item.date)}
+            onAddHours={readOnly ? undefined : openAddHoursFor}
           />
         )}
         ListHeaderComponent={
@@ -882,6 +1083,20 @@ export function NannyWeekView({
         }
         ListFooterComponent={
           <>
+            {/* A: the standing recovery action — L4, a ghost link directly
+                under the day rows, AddMissedHoursCard's CTA anatomy. */}
+            {addHoursDraft ? (
+              <Button
+                testID="hours-add-hours"
+                variant="ghost"
+                className="self-start px-0"
+                onPress={() => setAddHours(addHoursDraft)}
+              >
+                <Small className="text-primary">
+                  {tToday('missedHours.cta')}
+                </Small>
+              </Button>
+            ) : null}
             {/* §7 fixed order item 3 — after day rows, approved-only,
                 never rendered when the week has no approved claims. */}
             <ReimbursementsCard
@@ -1009,7 +1224,8 @@ export function NannyWeekView({
         onDismiss={() => setFlagSheet(null)}
         onSubmit={handleSubmitFlag}
         isSubmitting={addThreadMessage.isPending}
-        title={t('thread.flagTitle')}
+        title={flagSheet?.title ?? t('thread.flagTitle')}
+        initialNote={flagSheet?.initialNote}
         hint={t('thread.flagHint')}
         placeholder={t('thread.flagPlaceholder')}
         submitLabel={t('thread.flagSubmit')}
@@ -1019,6 +1235,24 @@ export function NannyWeekView({
             : null
         }
       />
+
+      {addHours ? (
+        <MissedHoursSheet
+          householdId={householdId}
+          timeZone={timeZone}
+          onDismiss={() => setAddHours(null)}
+          initialDate={addHours.date}
+          initialStart={addHours.start}
+          initialEnd={addHours.end}
+          shiftId={addHours.shiftId}
+          visible={!addHours.handedOff}
+          minimumDate={weekDates[0]}
+          maximumDate={weekDates[weekDates.length - 1]}
+          onAskFamily={handleAskFamily}
+          familyName={familyName}
+          weekNote={addHoursWeekNote}
+        />
+      ) : null}
 
       <VoidEntryDialog
         open={isVoidConfirmOpen}

@@ -97,6 +97,8 @@ Sorted as `PUSH_TYPE_AUDIENCE` is sorted, so a reviewer can diff the two by eye.
 | `household_closure_changed` | carer | immediate | schedule | — | `scheduleTab` | A closure moves her paid days |
 | `invite_redeemed` | **both** | immediate | household | — | **forked** — parent → `settings/household`; carer → `proposalReview` or `draft` | **CHANGED by D-38**, see §1.4 |
 | `payment_recorded` | carer | immediate | hoursAndPay | — | `hours` | |
+| `hours_added_by_parent` | carer | immediate, on every parent add (`POST /households/:id/time-entries`), all weeks incl. paid | hoursAndPay | — | `hours` (the week) | Localized server-side (`hoursAddedByParent.*`), hours and date in her locale; names the parent |
+| `missed_hours_reminder` | carer | cron — `missedHoursNudgeJob`, hourly at :17, `shift end +45m … +36h`, household-local `[08:00, 21:00)` | hoursAndPay | — | `hours` (prefilled add-hours sheet) | Key `missed_hours:<shiftId>`, once ever |
 | `pay_terms_set` | carer | immediate | hoursAndPay | — | `settings/my-pay` | **Copy forks on future `valid_from`** (D-16) and is **suppressed on proposal acceptance** (§1.4) |
 | `pto_marked_paid` | carer | immediate | hoursAndPay | — | `settings/my-pay` | |
 | `pto_usage_reversed` | parent | immediate | hoursAndPay | — | `settings/household-time-off` | |
@@ -114,7 +116,7 @@ Sorted as `PUSH_TYPE_AUDIENCE` is sorted, so a reviewer can diff the two by eye.
 | `timesheet_awaiting_approval` | parent | cron — `reminderJob`, hourly, local 09:00 | hoursAndPay | — | `hours` | **D-27 nag cap**, §1.5 |
 | `timesheet_queried` | carer | immediate | hoursAndPay | — | `hours` | **Body now carries the note** (D-18), §1.4 |
 | `timesheet_reopened` | carer | immediate | hoursAndPay | — | `hours` | |
-| `timesheet_submitted` | parent | immediate | hoursAndPay | — | `hours` | |
+| `timesheet_submitted` | parent | immediate | hoursAndPay | — | `hours` | When hours land on an approved, unpaid week the title is "Week needs approval again". Body names the parent when a parent added the hours ("{parent} added hours for {nanny}"), never "{nanny} logged" |
 | `time_off_requested` | parent | immediate | schedule | — | `settings/household-time-off` | **Superseded by `carer_sick_shifts_affected` when the sick day hits shifts**, §1.4 |
 | `uncovered_care_detected` | parent | immediate, **gated to windows starting within 72h** (`uncoveredCareService.ts:57`) | schedule | — | `uncovered` | Everything further out is tagged `push_gate: 'digest'` |
 | `uncovered_care_digest` | parent | cron — `uncoveredDigestJob`, hourly, household-local `[18:00, 21:00)` | schedule | — (**A12: never exempt**) | `uncovered` | Key is date-segmented → once per household per day |
@@ -295,6 +297,20 @@ re-fires" is true only when quiet hours cover the whole window. So:
    `no_show_digest:<householdId>:<localDate>` — date-segmented, once per
    household per day. Copy: "You may have missed this — no one clocked in for
    Tuesday's 8:00 AM shift." Past tense, no verdict about a person.
+
+**Missed-hours nudge (`missed_hours_reminder`).** One push to the nanny per
+`confirmed`/`completed` shift that ended with no hours, deep linking to the
+prefilled add-hours sheet (payload `{ type, householdId, shiftId, localDate,
+weekStart }`). Coverage is **date-based**, not noShowJob's clock-in tolerance:
+any non-voided entry by her in that household on the shift's local date
+silences it, so a partly-logged day is left for her to fix in the app. It is
+never sent once that week's timesheet is `approved` (re-checked every tick), nor
+for an inactive or non-`nanny` member, nor under confirmed time off. A shift
+whose cancel request was declined **is** still nudged: the push goes to her,
+names nobody, and helps her get paid for a shift that stood (unlike the
+parent-facing no-show, which D-48 suppresses). Not quiet-hours exempt; the
+`[08:00, 21:00)` floor is our own, so a user with no quiet hours is never
+buzzed at night, and a push held by either rule is retried until `+36h`.
 
 **Window collision (A12, extended).** No UI-reachable quiet window may swallow a
 whole digest window. Options are `21:00/22:00/23:00` start and

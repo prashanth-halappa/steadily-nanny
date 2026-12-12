@@ -38,12 +38,20 @@
  */
 
 import { FlashList } from '@shopify/flash-list';
+import {
+  HOUSEHOLD_MEMBER_STATUSES,
+  HOUSEHOLD_ROLES,
+} from '@steadily-nanny/shared-types/schemas/household.schema';
 import type {
   CreatePaymentCorrectionInput,
   CreatePaymentInput,
   Payment,
 } from '@steadily-nanny/shared-types/schemas/payment.schema';
-import type { PreviousApproval } from '@steadily-nanny/shared-types/schemas/timesheet.schema';
+import type { Shift } from '@steadily-nanny/shared-types/schemas/shift.schema';
+import type {
+  PreviousApproval,
+  TimeEntry,
+} from '@steadily-nanny/shared-types/schemas/timesheet.schema';
 import * as Crypto from 'expo-crypto';
 import type { Href } from 'expo-router';
 import { useRouter } from 'expo-router';
@@ -56,7 +64,8 @@ import { usePullToRefresh } from '@/lib/layout/usePullToRefresh';
 import { useTabBarScrollPadding } from '@/lib/layout/useTabBarScrollPadding';
 import { cn } from '@/lib/utils';
 import { ErrorState } from '@/src/components/custom/ErrorState';
-import { Caption } from '@/src/components/ui/typography';
+import { Button } from '@/src/components/ui/button';
+import { Caption, Small } from '@/src/components/ui/typography';
 import { ExpenseReviewSheet } from '@/src/domains/expenses/components/ExpenseReviewSheet';
 import { PendingExpensesRow } from '@/src/domains/expenses/components/PendingExpensesRow';
 import { ReimbursementsCard } from '@/src/domains/expenses/components/ReimbursementsCard';
@@ -64,8 +73,14 @@ import {
   isTypedReviewError,
   reviewErrorReason,
 } from '@/src/domains/expenses/utils/reviewErrorReason';
-import { resolveMemberDisplayName } from '@/src/domains/schedule/utils/memberDisplayName';
+import {
+  resolveCarerName,
+  resolveMemberDisplayName,
+} from '@/src/domains/schedule/utils/memberDisplayName';
 import { resolveWeekCarerHeaderName } from '@/src/domains/timesheet/utils/weekCarerHeaderName';
+// By path, not the `today` barrel (WS-MOBILE §2.1 — the barrel drags the
+// whole Today tree into every Hours test's module graph).
+import { MissedHoursSheet } from '@/src/domains/today/components/MissedHoursSheet';
 import { useAddTimesheetThreadMessage } from '@/src/hooks/mutations/useAddTimesheetThreadMessage';
 import { useApproveTimesheet } from '@/src/hooks/mutations/useApproveTimesheet';
 import {
@@ -91,6 +106,7 @@ import { useHouseholdMembers } from '@/src/hooks/queries/useHouseholdMembers';
 import { usePayments } from '@/src/hooks/queries/usePayments';
 import { usePendingExpenses } from '@/src/hooks/queries/usePendingExpenses';
 import { useReimbursementSettlements } from '@/src/hooks/queries/useReimbursementSettlements';
+import { useShiftsRange } from '@/src/hooks/queries/useShiftsRange';
 import { useTimesheetThread } from '@/src/hooks/queries/useTimesheetThread';
 import { useWeekExpenses } from '@/src/hooks/queries/useWeekExpenses';
 import { useWeekPayDueDate } from '@/src/hooks/queries/useWeekPayDueDate';
@@ -98,12 +114,14 @@ import { useWeekTimeEntries } from '@/src/hooks/queries/useWeekTimeEntries';
 import { useWeekTimesheet } from '@/src/hooks/queries/useWeekTimesheet';
 import { shortZoneLabel } from '@/src/lib/displayTime';
 import { getLocalizedErrorMessage } from '@/src/lib/errorLocalization';
-import { localDateInZone } from '@/src/lib/localDate';
+import { addLocalDays, localDateInZone } from '@/src/lib/localDate';
 import { formatMoney } from '@/src/lib/money';
 import { showSuccessToast } from '@/src/lib/toast';
+import { utcIsoToWallClockHHMM, wallClockToUtcIso } from '@/src/lib/wallClock';
 import { useAuthStore } from '@/src/store/auth';
 import type { WeekEarningsOk, WeekEarningsStateResult } from '../types';
 import { TIMESHEET_STATUSES } from '../types';
+import { defaultAddHoursDraft } from '../utils/addHoursDraft';
 import { carerKeyOf } from '../utils/carerKey';
 import { formatDuration, formatOvertimeDelta } from '../utils/duration';
 import {
@@ -111,6 +129,7 @@ import {
   formatEarningsDuration,
   formatEarningsLongDate,
 } from '../utils/earningsFormat';
+import { lateEntriesAddedBy } from '../utils/entryEdited';
 import { scheduledMinutesFor, sumEntryMinutes } from '../utils/entryMinutes';
 import {
   derivePaidState,
@@ -118,7 +137,8 @@ import {
   sumPaymentsMinor,
 } from '../utils/paidState';
 import { useReopenedNotice } from '../utils/reopenedNotice';
-import { DEFAULT_WEEK_STARTS_ON } from '../utils/week';
+import { shiftsOnEmptyDays } from '../utils/unloggedShifts';
+import { DEFAULT_WEEK_STARTS_ON, formatDisplayDate } from '../utils/week';
 import { ApproveWeekDialog } from './ApproveWeekDialog';
 import { EarningsBreakdownSheet } from './EarningsBreakdownSheet';
 import { HoursHeroBand } from './HoursHeroBand';
@@ -193,6 +213,7 @@ export function ParentWeekView({
   const { t: tSchedule } = useTranslation('schedule');
   const { t: tExpenses } = useTranslation('expenses');
   const { t: tErrors } = useTranslation('errors');
+  const { t: tToday } = useTranslation('today');
   const router = useRouter();
   // Same tab-bar dead-zone fix as Settings (BUG1) — the Hours tab's
   // FlashList needs the same real clearance a fixed magic number can't give.
@@ -213,6 +234,15 @@ export function ParentWeekView({
   const membersQuery = useHouseholdMembers(householdId);
   const entriesQuery = useWeekTimeEntries(householdId, weekStartISO);
   const timesheetQuery = useWeekTimesheet(householdId, weekStartISO);
+  // Same read as NannyWeekView: weekDates[0]..weekDates[6] as a [from, to)
+  // instant range in the household zone (the route 400s on a bare date).
+  const weekFromDate = weekDates[0] ?? weekStartISO;
+  const weekLastDate = weekDates[6] ?? weekFromDate;
+  const shiftsQuery = useShiftsRange(
+    householdId,
+    wallClockToUtcIso(weekFromDate, '00:00', timeZone),
+    wallClockToUtcIso(addLocalDays(weekLastDate, 1), '00:00', timeZone)
+  );
   const weekExpensesQuery = useWeekExpenses(householdId, weekStartISO);
   // Household-wide, not week-scoped — the review inbox spans every week
   // that has a still-`pending` claim (TIER0-CX-SPEC.md §6.2).
@@ -234,6 +264,16 @@ export function ParentWeekView({
   const markViewed = useMarkTimesheetViewed();
   const addThreadMessage = useAddTimesheetThreadMessage();
   const [isQuerySheetVisible, setIsQuerySheetVisible] = useState(false);
+  // The add-hours sheet's draft AND who it is for, captured at open: the
+  // sheet is mount-only, and its carer must not follow a later tab change.
+  const [addHours, setAddHours] = useState<{
+    date: string;
+    start: string;
+    end: string;
+    shiftId?: string;
+    carerId: string;
+    carerName: string;
+  } | null>(null);
   const [isWithdrawDialogOpen, setIsWithdrawDialogOpen] = useState(false);
   const [isRecordPaymentVisible, setIsRecordPaymentVisible] = useState(false);
   // The ID, not the payment: a refetch then re-resolves the open sheet
@@ -333,24 +373,60 @@ export function ParentWeekView({
   const [pickedCarerId, setPickedCarerId] = useState<string | undefined>(
     undefined
   );
+  const membersByUserId = useMemo(
+    () =>
+      new Map(
+        (membersQuery.data ?? []).map(member => [member.user_id, member])
+      ),
+    [membersQuery.data]
+  );
+  const memberLabels = useMemo(
+    () => ({
+      you: tSchedule('detail.you'),
+      someone: tSchedule('detail.someone'),
+      roleFallback: (role: 'owner' | 'parent' | 'nanny' | 'helper') =>
+        tSchedule(`detail.roleFallback.${role}`),
+    }),
+    [tSchedule]
+  );
   const allEntries = entriesQuery.data ?? [];
   const weekTimesheets = timesheetQuery.isError
     ? []
     : (timesheetQuery.data ?? []);
+  // MASTER V7: every ACTIVE nanny has a tab every week, so a week she logged
+  // nothing in is reachable (and her hours addable). Her id is the same key
+  // `carerKeyOf` gives her rows — an active carer's rows carry `carer_id`.
+  const activeNannyIds = (membersQuery.data ?? [])
+    .filter(
+      m =>
+        m.role === HOUSEHOLD_ROLES.NANNY &&
+        m.status === HOUSEHOLD_MEMBER_STATUSES.ACTIVE
+    )
+    .map(m => m.user_id);
+  const hasWeekRows = (key: string) =>
+    allEntries.some(e => carerKeyOf(e) === key) ||
+    weekTimesheets.some(t => carerKeyOf(t) === key);
   const carerSnapshotName = (key: string) =>
     allEntries.find(e => carerKeyOf(e) === key)?.carer_display_name ??
     weekTimesheets.find(t => carerKeyOf(t) === key)?.carer_display_name ??
-    '';
-  // Sorted by name, not arrival order: a refetch that reorders entries (an
-  // edited `clock_in_at`) must not move the parent onto another carer. Ties
-  // break on the key so two same-named carers still sort stably.
+    // A nanny with no rows this week has no snapshot — her member name.
+    // A real name or nothing: this feeds the header, and a role word there
+    // would read as a name.
+    resolveCarerName(membersByUserId.get(key), '');
+  // Carers with rows this week first (so the default tab is one with
+  // something to show), then by name, not arrival order: a refetch that
+  // reorders entries (an edited `clock_in_at`) must not move the parent onto
+  // another carer. Ties break on the key so two same-named carers still sort
+  // stably.
   const weekCarerIds = [
     ...new Set([
       ...allEntries.map(carerKeyOf),
       ...weekTimesheets.map(carerKeyOf),
+      ...activeNannyIds,
     ]),
   ].sort(
     (a, b) =>
+      Number(hasWeekRows(b)) - Number(hasWeekRows(a)) ||
       carerSnapshotName(a).localeCompare(carerSnapshotName(b)) ||
       a.localeCompare(b)
   );
@@ -499,23 +575,6 @@ export function ParentWeekView({
     );
   };
 
-  const membersByUserId = useMemo(
-    () =>
-      new Map(
-        (membersQuery.data ?? []).map(member => [member.user_id, member])
-      ),
-    [membersQuery.data]
-  );
-  const memberLabels = useMemo(
-    () => ({
-      you: tSchedule('detail.you'),
-      someone: tSchedule('detail.someone'),
-      roleFallback: (role: 'owner' | 'parent' | 'nanny' | 'helper') =>
-        tSchedule(`detail.roleFallback.${role}`),
-    }),
-    [tSchedule]
-  );
-
   // The hero band's title and week label paint now; only the figure and the
   // day rows wait (screens-hours.md §7 — never a full-screen spinner).
   if (entriesQuery.isLoading || timesheetQuery.isLoading) {
@@ -596,6 +655,35 @@ export function ParentWeekView({
   // shown-and-refused (same discipline as `onVoidPress` on an approved week).
   const isQueried = timesheet?.status === TIMESHEET_STATUSES.QUERIED;
 
+  // WS-MOBILE §1 gate: a "no hours for this shift" claim needs the shifts
+  // read to have SUCCEEDED and a carer to be selected — while shifts load or
+  // fail, nothing is said. Day-level (`shiftsOnEmptyDays`), so a day with any
+  // hours of hers never reads "not logged yet". A departed carer's key is
+  // never a shift's `carer_id`, so it matches nothing.
+  const emptyDayShifts =
+    shiftsQuery.isSuccess && selectedCarerId
+      ? shiftsOnEmptyDays(
+          shiftsQuery.data,
+          entries,
+          selectedCarerId,
+          nowMs
+        ).filter(s => weekDates.includes(s.local_date))
+      : [];
+  // Adding is a write: never for a read-only viewer, and only for a carer
+  // who is still an active nanny here (never a departed carer's key).
+  const addForCarerId =
+    !readOnly && selectedCarerId && activeNannyIds.includes(selectedCarerId)
+      ? selectedCarerId
+      : null;
+  const unloggedByDate = new Map<string, Shift[]>();
+  if (addForCarerId) {
+    for (const shift of emptyDayShifts) {
+      unloggedByDate.set(shift.local_date, [
+        ...(unloggedByDate.get(shift.local_date) ?? []),
+        shift,
+      ]);
+    }
+  }
   const dayRows = weekDates
     .map(date => ({
       date,
@@ -604,7 +692,8 @@ export function ParentWeekView({
     .filter(
       row =>
         row.entries.length > 0 ||
-        row.date === localDateInZone(timeZone, new Date(nowMs))
+        row.date === localDateInZone(timeZone, new Date(nowMs)) ||
+        unloggedByDate.has(row.date)
     );
 
   // TIER0-CX-SPEC.md §4 — the money surface. `earnings` is `undefined` only
@@ -666,6 +755,20 @@ export function ParentWeekView({
     : null;
   const approveDialogCarerName =
     carerName ?? timesheet?.carer_display_name ?? tSchedule('detail.someone');
+  // Section C: a fact beside Approve, not a gate. Null whenever the gate
+  // above withholds the claim (`emptyDayShifts` is then empty).
+  const dayLabel = (date: string) => {
+    // Hoisted: the key extractor cannot read a template nested in the key.
+    const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+    const weekday = tSchedule(`weekday.${dow}`);
+    return `${weekday} ${formatDisplayDate(date)}`;
+  };
+  const unloggedShiftsLine = buildUnloggedShiftsLine({
+    t,
+    name: approveDialogCarerName,
+    dates: emptyDayShifts.map(s => s.local_date),
+    dayLabel,
+  });
 
   // D79 — THE WEEK CHANGED AFTER IT WAS APPROVED. Two shapes, one block on
   // `WeekTotal`, and the fork is whether money had already moved:
@@ -708,6 +811,22 @@ export function ParentWeekView({
           .at(-1) ?? localDateInZone(timeZone, new Date(changedSince))
       )
     : null;
+  // MASTER V4 + V19 — WHO added the late hours, so the copy never says the
+  // nanny logged what a parent added. Paid shape: entries created after
+  // `approved_at`, NOT after the flag — the roll-up stamps the flag AFTER the
+  // insert, so `created_at > flag` is always empty. Used ONLY for this fork;
+  // the date above keeps its own basis.
+  const forkSince = isShapePaid
+    ? (timesheet?.approved_at ?? null)
+    : (previousApproval?.approved_at ?? null);
+  const addedBy = forkSince
+    ? lateEntriesAddedBy(
+        entries.filter(
+          (e: TimeEntry) => Date.parse(e.created_at) > Date.parse(forkSince)
+        ),
+        currentUserId
+      )
+    : null;
   const weekChanged = isShapePaid
     ? buildPaidWeekChanged({
         t,
@@ -715,6 +834,7 @@ export function ParentWeekView({
         date: changedDateLabel,
         frozen: earningsOk,
         revised: timesheet?.revised_earnings ?? null,
+        addedBy,
       })
     : isShapeDemoted && previousApproval
       ? buildDemotedWeekChanged({
@@ -726,6 +846,7 @@ export function ParentWeekView({
           ),
           previous: previousApproval,
           live: earningsOk,
+          addedBy,
         })
       : null;
   // The supersedes line renders for BOTH ways an approval was lost, manual
@@ -792,6 +913,36 @@ export function ParentWeekView({
       ? formatMoney(sumPaymentsMinor(payments), settlementCurrency)
       : null;
   const todayISO = localDateInZone(timeZone, new Date(nowMs));
+  // Section F — the standing "Add hours for {name}" action. `null` for a
+  // wholly future week (hidden). Household-zone wall clock, never device.
+  const addHoursDraft = addForCarerId
+    ? defaultAddHoursDraft(
+        weekDates,
+        todayISO,
+        utcIsoToWallClockHHMM(new Date(nowMs).toISOString(), timeZone)
+      )
+    : null;
+  // Section D — the consequence, stated before submit, and only from KNOWN
+  // facts: status approved, payments settled. "Paid" = any payment row.
+  const addHoursWeekNote =
+    !isApproved || paymentsUnknown
+      ? null
+      : payments.length > 0
+        ? tToday('missedHours.weekNotePaidParent')
+        : tToday('missedHours.weekNoteApprovedParent');
+  const openAddHours = (draft: {
+    date: string;
+    start: string;
+    end: string;
+    shiftId?: string;
+  }) => {
+    if (!addForCarerId) return;
+    setAddHours({
+      ...draft,
+      carerId: addForCarerId,
+      carerName: approveDialogCarerName,
+    });
+  };
   const dayMinutes = [0, 0, 0, 0, 0, 0, 0];
   for (let i = 0; i < weekDates.length; i++) {
     const date = weekDates[i];
@@ -1018,6 +1169,19 @@ export function ParentWeekView({
             entries={item.entries}
             nowMs={nowMs}
             timeZone={timeZone}
+            viewerUserId={currentUserId}
+            unloggedShifts={unloggedByDate.get(item.date)}
+            onAddHours={
+              addForCarerId
+                ? shift =>
+                    openAddHours({
+                      date: shift.local_date,
+                      start: utcIsoToWallClockHHMM(shift.starts_at, timeZone),
+                      end: utcIsoToWallClockHHMM(shift.ends_at, timeZone),
+                      shiftId: shift.id,
+                    })
+                : undefined
+            }
           />
         )}
         ListHeaderComponent={
@@ -1088,7 +1252,12 @@ export function ParentWeekView({
                         }
                         weight="medium"
                       >
-                        {carerSnapshotName(id).split(' ')[0]}
+                        {
+                          (
+                            carerSnapshotName(id) ||
+                            memberLabels.roleFallback(HOUSEHOLD_ROLES.NANNY)
+                          ).split(' ')[0]
+                        }
                       </Caption>
                       {hasPendingApproval ? (
                         <View
@@ -1280,6 +1449,20 @@ export function ParentWeekView({
         }
         ListFooterComponent={
           <>
+            {/* Section F — L4 recovery link, first under the day rows
+                (same anatomy as AddMissedHoursCard's CTA). */}
+            {addHoursDraft ? (
+              <Button
+                testID="hours-add-hours-for"
+                variant="ghost"
+                className="self-start px-0"
+                onPress={() => openAddHours(addHoursDraft)}
+              >
+                <Small className="text-primary">
+                  {t('addHoursFor', { name: approveDialogCarerName })}
+                </Small>
+              </Button>
+            ) : null}
             {/* §7 fixed order item 3 — after day rows, approved-only,
                 read-only so it renders for a helper too. */}
             <ReimbursementsCard
@@ -1392,7 +1575,11 @@ export function ParentWeekView({
         carerName={approveDialogCarerName}
         adjustmentLabel={adjustmentLabel}
         adjustmentDirection={adjustmentDirection}
-        nothingUnusual={timesheet?.nothing_unusual ?? null}
+        // MASTER V6: never "Nothing unusual this week" beside a missing shift.
+        nothingUnusual={
+          unloggedShiftsLine ? false : (timesheet?.nothing_unusual ?? null)
+        }
+        unloggedShiftsLine={unloggedShiftsLine}
         structureLine={earningsOk ? earningsStructureLine(earningsOk) : null}
         supersedesLine={supersedesLine}
       />
@@ -1483,6 +1670,26 @@ export function ParentWeekView({
         />
       ) : null}
 
+      {/* Mount-only: rendered only while open (the sheet's contract). */}
+      {addHours ? (
+        <MissedHoursSheet
+          householdId={householdId}
+          timeZone={timeZone}
+          onDismiss={() => setAddHours(null)}
+          initialDate={addHours.date}
+          initialStart={addHours.start}
+          initialEnd={addHours.end}
+          shiftId={addHours.shiftId}
+          minimumDate={weekDates[0]}
+          maximumDate={weekDates[weekDates.length - 1]}
+          onBehalfOf={{
+            carerId: addHours.carerId,
+            carerName: addHours.carerName,
+          }}
+          weekNote={addHoursWeekNote}
+        />
+      ) : null}
+
       {readOnly ? null : (
         <ExpenseReviewSheet
           visible={isExpenseReviewVisible}
@@ -1511,6 +1718,36 @@ interface WeekChangedBlock {
 }
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+/** Who added every late entry (`lateEntriesAddedBy`); null = say it as before. */
+type AddedBy = { you: true } | { name: string } | null;
+
+/**
+ * Section C — the approve dialog's line naming the days a scheduled shift
+ * has no hours. `dates` may repeat (two shifts one day); `count` is distinct
+ * days. Null when there are none. `dayLabel` is resolved before `t` so no
+ * `t()` call sits inside another's arguments (the key extractor misreads it).
+ */
+export function buildUnloggedShiftsLine({
+  t,
+  name,
+  dates,
+  dayLabel,
+}: {
+  t: Translate;
+  name: string;
+  dates: readonly string[];
+  dayLabel: (date: string) => string;
+}): string | null {
+  const days = [...new Set(dates)].sort();
+  if (days.length === 0) return null;
+  const labels = days.map(dayLabel).join(', ');
+  return t('approveDialog.unloggedShifts', {
+    count: days.length,
+    name,
+    days: labels,
+  });
+}
 
 /**
  * THE MINUTES DELTA'S TWO OPERANDS MUST COME FROM THE SAME BASIS, and there
@@ -1544,19 +1781,35 @@ export function buildPaidWeekChanged({
   date,
   frozen,
   revised,
+  addedBy = null,
 }: {
   t: Translate;
   name: string;
   date: string | null;
   frozen: WeekEarningsOk | null;
   revised: WeekEarningsStateResult | null | undefined;
+  addedBy?: AddedBy;
 }): WeekChangedBlock {
-  const headline = t('paidWeek.changedHeadline', { name });
+  const headline = !addedBy
+    ? t('paidWeek.changedHeadline', { name })
+    : 'you' in addedBy
+      ? t('paidWeek.changedHeadlineAddedByYou')
+      : t('paidWeek.changedHeadlineAddedBy', { adder: addedBy.name });
+  const unpricedDetail = !date
+    ? null
+    : !addedBy
+      ? t('paidWeek.changedDetailUnpriced', { name, date })
+      : 'you' in addedBy
+        ? t('paidWeek.changedDetailUnpricedAddedByYou', { date })
+        : t('paidWeek.changedDetailUnpricedAddedBy', {
+            adder: addedBy.name,
+            date,
+          });
   const unpriced: WeekChangedBlock = {
     headline,
     amountCaption: null,
     amountLabel: null,
-    detail: date ? t('paidWeek.changedDetailUnpriced', { name, date }) : null,
+    detail: unpricedDetail,
   };
   const revisedOk = revised && revised.status === 'ok' ? revised : null;
   if (!revisedOk || !frozen || revisedOk.currency !== frozen.currency) {
@@ -1615,6 +1868,7 @@ export function buildDemotedWeekChanged({
   approvedDate,
   previous,
   live,
+  addedBy = null,
 }: {
   t: Translate;
   name: string;
@@ -1622,7 +1876,21 @@ export function buildDemotedWeekChanged({
   approvedDate: string;
   previous: PreviousApproval;
   live: WeekEarningsOk | null;
+  addedBy?: AddedBy;
 }): WeekChangedBlock {
+  // Literal keys, not a key builder: the locale key extractor reads only
+  // literals. `adder` rides along unused by the original keys; `name` too.
+  const detailKey = !addedBy
+    ? 'changedAfterApproval.detail'
+    : 'you' in addedBy
+      ? 'changedAfterApproval.detailAddedByYou'
+      : 'changedAfterApproval.detailAddedBy';
+  const unpricedKey = !addedBy
+    ? 'changedAfterApproval.detailUnpriced'
+    : 'you' in addedBy
+      ? 'changedAfterApproval.detailUnpricedAddedByYou'
+      : 'changedAfterApproval.detailUnpricedAddedBy';
+  const adder = addedBy && 'name' in addedBy ? addedBy.name : undefined;
   const headline = t('changedAfterApproval.headline', { approvedDate });
   const prevGross = previous.gross_minor;
   const prevCurrency = previous.currency;
@@ -1638,10 +1906,11 @@ export function buildDemotedWeekChanged({
       amountCaption: null,
       amountLabel: null,
       detail: date
-        ? t('changedAfterApproval.detailUnpriced', {
+        ? t(unpricedKey, {
             approvedAmount,
             approvedHours,
             name,
+            adder,
             date,
           })
         : null,
@@ -1661,10 +1930,11 @@ export function buildDemotedWeekChanged({
       // and a parent read it as what the week was now worth.
       amountCaption: t('changedAfterApproval.amountCaption'),
       amountLabel: t('changedAfterApproval.amountLabel', { amount: newAmount }),
-      detail: t('changedAfterApproval.detail', {
+      detail: t(detailKey, {
         approvedAmount,
         approvedHours,
         name,
+        adder,
         addedHours: formatEarningsDuration(addedMinutes),
         date,
         newAmount,

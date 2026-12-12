@@ -14,6 +14,7 @@ import type {
   ClockInInput,
   ClockOutInput,
   CreateRetroactiveTimeEntryInput,
+  CreateTimeEntryForCarerInput,
   TimeEntry,
   UpdateTimeEntryInput,
 } from '@steadily-nanny/shared-types/schemas/timesheet.schema';
@@ -21,6 +22,7 @@ import {
   ClockInSchema,
   ClockOutSchema,
   CreateRetroactiveTimeEntrySchema,
+  CreateTimeEntryForCarerSchema,
   TimeEntryListResponseSchema,
   TimeEntrySchema,
   UpdateTimeEntrySchema,
@@ -42,6 +44,7 @@ export type {
   ClockInInput,
   ClockOutInput,
   CreateRetroactiveTimeEntryInput,
+  CreateTimeEntryForCarerInput,
   TimeEntry,
   UpdateTimeEntryInput,
 };
@@ -55,6 +58,8 @@ export const timeEntryEndpoints = {
   running: '/v1/time-entries/running',
   retroactive: '/v1/time-entries/retroactive',
   weekForHousehold: (householdId: string) =>
+    `/v1/households/${householdId}/time-entries`,
+  forCarer: (householdId: string) =>
     `/v1/households/${householdId}/time-entries`,
 } as const;
 
@@ -141,7 +146,9 @@ export const timeEntryApi = {
    * Both ends required — there is no running phase — and the entry lands
    * `submitted` immediately. Server refusals a caller should expect:
    * `CLOCK_CROSSES_WEEK` (span crosses a week boundary),
-   * `TIME_ENTRY_NOT_EDITABLE`/`week_approved`, and `TIME_ENTRY_OVERLAPS`.
+   * `TIME_ENTRY_NOT_EDITABLE`/`week_paid` (the week already has a payment —
+   * an approved but UNPAID week accepts the entry and goes back to the
+   * parent), and `TIME_ENTRY_OVERLAPS`.
    */
   createRetroactiveEntry: async (
     input: CreateRetroactiveTimeEntryInput
@@ -151,6 +158,30 @@ export const timeEntryApi = {
 
     const response = await apiClient.post(
       timeEntryEndpoints.retroactive,
+      validated.data
+    );
+    const parsed = z
+      .object({ time_entry: TimeEntrySchema })
+      .safeParse(response.data.data);
+    if (!parsed.success) throw parsed.error;
+    return parsed.data.time_entry;
+  },
+
+  /**
+   * A parent adds hours for a nanny (`carer_id` in the body; the household is
+   * in the path). Same `{ time_entry }` response and refusals as the nanny's
+   * retroactive add, except a parent is never refused for approval/payment
+   * state.
+   */
+  createForCarer: async (
+    householdId: string,
+    input: CreateTimeEntryForCarerInput
+  ): Promise<TimeEntry> => {
+    const validated = CreateTimeEntryForCarerSchema.safeParse(input);
+    if (!validated.success) throw validated.error;
+
+    const response = await apiClient.post(
+      timeEntryEndpoints.forCarer(householdId),
       validated.data
     );
     const parsed = z

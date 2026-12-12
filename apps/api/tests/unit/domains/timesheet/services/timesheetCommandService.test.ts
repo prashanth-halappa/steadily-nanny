@@ -1998,16 +1998,35 @@ describe('TimesheetCommandService.createRetroactiveEntry', () => {
     ).rejects.toBeInstanceOf(InvalidClockTimesError);
   });
 
-  it('rejects creating an entry on a week the parent has already approved', async () => {
-    const svc = makeRetroSvc({
-      timesheetRepo: makeTimesheetRepo({
-        findByWeek: mock(async () => ({ ...timesheet, status: 'approved' })),
-      }),
+  it('accepts an entry on an approved week nobody has paid — the roll-up demotes it', async () => {
+    const timesheetRepo = makeTimesheetRepo({
+      findByWeek: mock(async () => ({ ...timesheet, status: 'approved' })),
     });
+    const svc = makeRetroSvc({ timesheetRepo });
 
-    await expect(
-      svc.createRetroactiveEntry('carer-1', retroInput)
-    ).rejects.toBeInstanceOf(TimeEntryNotEditableError);
+    const result = await svc.createRetroactiveEntry('carer-1', retroInput);
+
+    expect(result.status).toBe('submitted');
+    expect(timesheetRepo.rollUpHours).toHaveBeenCalledWith('ts1', 900);
+  });
+
+  it('rejects an entry on an approved week that has been paid (week_paid)', async () => {
+    paymentsOnWeek = [{ id: 'p1' }];
+    try {
+      const svc = makeRetroSvc({
+        timesheetRepo: makeTimesheetRepo({
+          findByWeek: mock(async () => ({ ...timesheet, status: 'approved' })),
+        }),
+      });
+
+      const err = await svc
+        .createRetroactiveEntry('carer-1', retroInput)
+        .catch(e => e);
+      expect(err).toBeInstanceOf(TimeEntryNotEditableError);
+      expect(err.metadata).toMatchObject({ editableReason: 'week_paid' });
+    } finally {
+      paymentsOnWeek = [];
+    }
   });
 
   it('creates a submitted entry even when a running entry already exists (does not violate one-running-entry)', async () => {

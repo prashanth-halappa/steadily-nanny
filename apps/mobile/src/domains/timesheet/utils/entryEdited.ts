@@ -103,3 +103,48 @@ export function isEntryEditable(
 ): boolean {
   return entry.status === 'submitted' && timesheetStatus !== 'approved';
 }
+
+/**
+ * Who put this row there, as a `hours:` key + params, or `null` for a live
+ * clock-in or legacy row (nothing to say). Callers skip voided rows.
+ */
+export function entryProvenance(
+  entry: TimeEntry,
+  viewerUserId: string | null | undefined
+): { key: string; params?: { name: string } } | null {
+  if (entry.added_by_role === 'carer') return { key: 'addedLaterMarker' };
+  if (entry.added_by_role !== 'parent') return null;
+  if (viewerUserId && entry.added_by_user_id === viewerUserId) {
+    return { key: 'addedByYouMarker' };
+  }
+  return {
+    key: 'addedByMarker',
+    params: { name: entry.added_by_display_name ?? '' },
+  };
+}
+
+/**
+ * When EVERY late entry was added by one and the same parent, who that is
+ * (so copy never says the nanny logged hours a parent added). Mixed,
+ * nanny-added or empty → `null`: the existing wording stays.
+ */
+export function lateEntriesAddedBy(
+  lateEntries: readonly TimeEntry[],
+  viewerUserId: string | null | undefined
+): { you: true } | { name: string } | null {
+  const first = lateEntries[0];
+  if (first?.added_by_role !== 'parent' || !first.added_by_user_id) {
+    return null;
+  }
+  const id = first.added_by_user_id;
+  if (
+    !lateEntries.every(
+      e => e.added_by_role === 'parent' && e.added_by_user_id === id
+    )
+  ) {
+    return null;
+  }
+  return viewerUserId && id === viewerUserId
+    ? { you: true }
+    : { name: first.added_by_display_name ?? '' };
+}

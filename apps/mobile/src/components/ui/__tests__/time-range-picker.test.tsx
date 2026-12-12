@@ -191,3 +191,46 @@ describe('TimeRangePicker', () => {
     expect(queryByTestId('range-error')).toBeNull();
   });
 });
+
+describe('TimeRangePicker — allowEndBeforeStart (overnight)', () => {
+  const at = (h: number, m = 0) => new Date(2026, 0, 1, h, m);
+
+  it('still shows the order error for an earlier end by default', () => {
+    const { getByTestId } = render(
+      <TimeRangePicker
+        testID="p"
+        start="22:00"
+        end="06:00"
+        onChange={() => {}}
+      />
+    );
+    expect(getByTestId('p-error')).toBeTruthy();
+  });
+
+  it('shows no order error for an earlier end when the prop is set', () => {
+    const { queryByTestId } = render(
+      <TimeRangePicker
+        testID="p"
+        start="22:00"
+        end="06:00"
+        allowEndBeforeStart
+        onChange={() => {}}
+      />
+    );
+    expect(queryByTestId('p-error')).toBeNull();
+  });
+
+  it('still shows the error for equal times when the prop is set', () => {
+    const { getByTestId } = render(
+      <TimeRangePicker
+        testID="p"
+        start="09:00"
+        end="09:00"
+        allowEndBeforeStart
+        onChange={() => {}}
+      />
+    );
+    expect(getByTestId('p-error')).toBeTruthy();
+    void at;
+  });
+});

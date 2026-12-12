@@ -704,3 +704,36 @@ describe('ApproveWeekDialog — replacing an earlier approval', () => {
     expect(queryByTestId('hours-approve-dialog-supersedes')).toBeNull();
   });
 });
+
+// Forgotten-clock-in recovery (C). A fact about the week, never a gate: the
+// line is the caller's, and approve stays enabled whatever it says.
+describe('ApproveWeekDialog — unlogged shifts line', () => {
+  it('renders hours-approve-dialog-unlogged when given a line', () => {
+    const { getByTestId } = renderDialog({
+      unloggedShiftsLine: 'Amara has no hours logged for the shift on Mon 3.',
+    });
+
+    expect(getByTestId('hours-approve-dialog-unlogged').props.children).toBe(
+      'Amara has no hours logged for the shift on Mon 3.'
+    );
+  });
+
+  it.each([null, undefined])('omits it for %p', value => {
+    const { queryByTestId } = renderDialog({ unloggedShiftsLine: value });
+
+    expect(queryByTestId('hours-approve-dialog-unlogged')).toBeNull();
+  });
+
+  it('keeps confirm enabled and wired with a line present', () => {
+    const onConfirm = mock(() => {});
+    const { getByTestId } = renderDialog({
+      unloggedShiftsLine: 'Amara has no hours logged for the shift on Mon 3.',
+      onConfirm,
+    });
+
+    const confirm = getByTestId('hours-approve-dialog-confirm');
+    expect(confirm.props.disabled).toBeFalsy();
+    fireEvent.press(confirm);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});

@@ -166,7 +166,13 @@
     "notePlaceholder": "Anything worth noting?",
     "submit": "Add hours",
     "addedToast": "Hours added",
-    "afterTermsHeadline": "Worked before terms were agreed? Add those hours now — they'll be paid at the rate you just agreed."
+    "afterTermsHeadline": "Worked before terms were agreed? Add those hours now — they'll be paid at the rate you just agreed.",
+    "weekNoteApprovedNanny": "This week is approved. Adding hours sends it back to {{family}} to approve again.",
+    "weekNoteApprovedParent": "This week is approved. Adding hours means approving it again.",
+    "weekNotePaidParent": "This week is paid. These hours won't change the approved total, and can't be edited afterwards.",
+    "askFamily": "Send to {{family}}",
+    "sheetHintParent": "Add hours {{name}} worked but didn't clock. {{name}} will see that you added them.",
+    "endsNextDay": "Ends the next day"
   },
   "shiftDetail": {
     "declineCta": "Decline",

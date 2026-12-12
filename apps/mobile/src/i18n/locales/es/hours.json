@@ -49,19 +49,29 @@
     "flagPlaceholder": "p. ej. El jueves deberían ser 6 horas, no 4",
     "flagSubmit": "Enviar",
     "flagPaymentPrefix": "Sobre los {{amount}} pagados el {{date}}: ",
-    "flagExtraHoursPrefix": "Sobre las {{hours}} que registré el {{date}}, después de que se liquidara esta semana: "
+    "flagExtraHoursPrefix": "Sobre las {{hours}} que registré el {{date}}, después de que se liquidara esta semana: ",
+    "askToAddTitle": "Preguntar por estas horas",
+    "askToAddPrefill": "Trabajé el {{date}}, {{range}}, pero no está registrado. ¿Puedes añadirlo?",
+    "flagExtraHoursPrefixAddedBy": "Sobre las {{hours}} que {{adder}} añadió el {{date}}: "
   },
   "flaggedCheckEntry": "Revisa esta entrada",
   "flaggedTitle": "Entrada inusual",
   "flaggedDescription": "Esta entrada tiene duración cero — suele ser un fichaje accidental. Esta semana ya fue aprobada, así que pide a tu hogar que la consulte si hay que corregirla.",
   "flaggedDismiss": "Entendido",
   "noHoursLogged": "Sin horas registradas",
+  "addedLaterMarker": "Añadido después",
+  "addedByYouMarker": "Añadido por ti",
+  "addedByMarker": "Añadido por {{name}}",
+  "addHoursFor": "Añadir horas de {{name}}",
+  "unloggedShiftA11y": "Añadir horas del {{day}}, {{range}}",
   "daySummaryEntries_one": "{{count}} registro",
   "daySummaryEntries_other": "{{count}} registros",
   "daySummaryVoided_one": "{{count}} anulado, no cuenta",
   "daySummaryVoided_other": "{{count}} anulados, no cuentan",
   "daySummaryEdited_one": "{{count}} editado",
   "daySummaryEdited_other": "{{count}} editados",
+  "daySummaryAdded_one": "{{count}} añadido después",
+  "daySummaryAdded_other": "{{count}} añadidos después",
   "notYet": "Todavía no",
   "todayMarker": "Hoy",
   "emptyWeek": "Aún no hay horas registradas esta semana.",
@@ -154,7 +164,9 @@
     "bodyAdjustmentDeducted": "De {{range}}, tras descontar {{adjustment}}. Al aprobar se fijan ambas cifras — si las horas cambian después, la semana se reabre y el total se vuelve a calcular.",
     "cancel": "Todavía no",
     "confirm": "Aprobar la semana",
-    "supersedes": "Los {{amount}} que aprobaste el {{date}} están incluidos en este total."
+    "supersedes": "Los {{amount}} que aprobaste el {{date}} están incluidos en este total.",
+    "unloggedShifts_one": "{{name}} no tiene horas registradas para el turno del {{days}}.",
+    "unloggedShifts_other": "{{name}} no tiene horas registradas para los turnos del {{days}}."
   },
   "reopenWeek": "Reabrir la semana",
   "reopenDialogTitle": "¿Reabrir {{range}}?",
@@ -177,7 +189,13 @@
     "changedDetailLower": "El total aprobado fue {{approvedAmount}}. Esta semana ahora asciende a {{newAmount}}. El total aprobado y sus pagos se quedan como están.",
     "changedHeadlineNanny": "Registraste {{hours}} el {{date}}, después de que se pagara esta semana.",
     "changedHeadlineNannyUnpriced": "Registraste más horas el {{date}}, después de que se pagara esta semana.",
-    "changedDetailNanny": "El total aprobado se calculó antes de ellas, así que estas horas están pendientes de liquidar. {{household}} puede verlas."
+    "changedDetailNanny": "El total aprobado se calculó antes de ellas, así que estas horas están pendientes de liquidar. {{household}} puede verlas.",
+    "changedHeadlineAddedByYou": "Añadiste más horas después de que se pagara esta semana.",
+    "changedHeadlineAddedBy": "{{adder}} añadió más horas después de que se pagara esta semana.",
+    "changedDetailUnpricedAddedByYou": "Añadiste más horas el {{date}}. No podemos calcular a cuánto ascienden en esta semana, así que el total aprobado se liquidó sin ellas.",
+    "changedDetailUnpricedAddedBy": "{{adder}} añadió más horas el {{date}}. No podemos calcular a cuánto ascienden en esta semana, así que el total aprobado se liquidó sin ellas.",
+    "changedHeadlineNannyAddedBy": "{{adder}} añadió {{hours}} el {{date}}, después de que se pagara esta semana.",
+    "changedHeadlineNannyUnpricedAddedBy": "{{adder}} añadió más horas el {{date}}, después de que se pagara esta semana."
   },
   "changedAfterApproval": {
     "headline": "Aprobaste esta semana el {{approvedDate}} y luego cambió.",
@@ -187,7 +205,11 @@
     "detailUnpriced": "Aprobaste {{approvedAmount}} por {{approvedHours}}. {{name}} registró más horas el {{date}}, así que la semana necesita aprobarse de nuevo.",
     "detailLower": "Aprobaste {{approvedAmount}} por {{approvedHours}}. Ahora asciende a {{newAmount}} por {{newHours}}.",
     "headlineNanny": "{{household}} aprobó esta semana el {{approvedDate}} y luego las horas cambiaron.",
-    "detailNanny": "Se está calculando de nuevo — no se ha quitado nada de lo que registraste."
+    "detailNanny": "Se está calculando de nuevo — no se ha quitado nada de lo que registraste.",
+    "detailAddedByYou": "Añadiste {{addedHours}} el {{date}}. Son {{delta}} más que los {{approvedAmount}} que aprobaste por {{approvedHours}}. Volver a aprobar confirma {{newAmount}} por la semana entera; no quita nada.",
+    "detailAddedBy": "{{adder}} añadió {{addedHours}} el {{date}}. Son {{delta}} más que los {{approvedAmount}} que aprobaste por {{approvedHours}}. Volver a aprobar confirma {{newAmount}} por la semana entera; no quita nada.",
+    "detailUnpricedAddedByYou": "Aprobaste {{approvedAmount}} por {{approvedHours}}. Añadiste más horas el {{date}}, así que la semana necesita aprobarse de nuevo.",
+    "detailUnpricedAddedBy": "Aprobaste {{approvedAmount}} por {{approvedHours}}. {{adder}} añadió más horas el {{date}}, así que la semana necesita aprobarse de nuevo."
   },
   "widgets": {
     "title": "Esta semana",

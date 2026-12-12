@@ -22,7 +22,8 @@ const HOUSEHOLD_ID = '22222222-2222-4222-8222-222222222222';
 const NANNY_ID = '33333333-3333-4333-8333-333333333333';
 const TIME_ZONE = 'Europe/London';
 
-setSystemTime(new Date('2026-08-06T12:00:00.000Z'));
+// 18:00 — after the 09:00-17:00 shift below ended (MASTER R8: only ended shifts prompt).
+setSystemTime(new Date('2026-08-06T18:00:00.000Z'));
 afterAll(() => setSystemTime());
 
 const createdEntry = {
@@ -257,7 +258,7 @@ describe('AddMissedHoursCard', () => {
       getByTestId('today-missed-hours-times-end'),
       'change',
       {},
-      new Date(2026, 0, 1, 8, 0)
+      new Date(2026, 0, 1, 9, 0)
     );
 
     const submit = getByTestId('today-missed-hours-submit');
