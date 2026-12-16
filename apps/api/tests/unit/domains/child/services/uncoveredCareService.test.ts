@@ -412,6 +412,68 @@ describe('UncoveredCareService.raiseUncoveredOnce', () => {
     expect(eventRepo.insertMany).toHaveBeenCalledTimes(1);
   });
 
+  describe('a need window a confirmed shift already covers part of', () => {
+    // Need 09:00-12:00 BST; she is confirmed 08:45-09:45.
+    const partShift = (
+      overrides: Partial<CoveredShiftInput> = {}
+    ): CoveredShiftInput => ({
+      id: 'shift1',
+      startsAt: '2026-08-03T07:45:00.000Z',
+      endsAt: '2026-08-03T08:45:00.000Z',
+      status: 'confirmed',
+      children: [{ childId: 'child1', startsAt: null, endsAt: null }],
+      ...overrides,
+    });
+
+    it('records the leftover gap but never pushes "No one booked"', async () => {
+      const result = await new UncoveredCareService(
+        makeEventRepo()
+      ).raiseUncoveredOnce({ ...baseArgs, shifts: [partShift()] });
+
+      expect(result.inserted).toHaveLength(1);
+      expect(result.pushed).toHaveLength(0);
+      expect(notifyHouseholdParents).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an unanswered ask', partShift({ status: 'pending' })],
+      [
+        "another child's shift",
+        partShift({
+          children: [{ childId: 'child2', startsAt: null, endsAt: null }],
+        }),
+      ],
+      [
+        'a shift outside the care hours',
+        partShift({
+          startsAt: '2026-08-03T13:00:00.000Z',
+          endsAt: '2026-08-03T15:00:00.000Z',
+        }),
+      ],
+    ])('still pushes when the only shift is %s', async (_label, shift) => {
+      const result = await new UncoveredCareService(
+        makeEventRepo()
+      ).raiseUncoveredOnce({ ...baseArgs, shifts: [shift] });
+
+      expect(result.pushed).toHaveLength(1);
+    });
+
+    it.each([
+      'cancelled',
+      'declined',
+    ] as const)('still pushes when the gap was just opened by a %s shift', async cause => {
+      const result = await new UncoveredCareService(makeEventRepo(), {
+        findByHouseholdAndLocalDate: mock(async () => []),
+      } as any).raiseUncoveredOnce({
+        ...baseArgs,
+        cause,
+        shifts: [partShift()],
+      });
+
+      expect(result.pushed).toHaveLength(1);
+    });
+  });
+
   it('returns [] when shifts fully cover the need window', async () => {
     const eventRepo = makeEventRepo();
     const svc = new UncoveredCareService(eventRepo);

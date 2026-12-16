@@ -7,8 +7,8 @@
  * This module is the impure shell only: persist `shift_events` rows and fire
  * parent pushes.
  *
- * **Covering shifts:** only `pending`, `confirmed`, and `completed` statuses
- * count as cover; `draft`, `declined`, and `cancelled` do not.
+ * **Covering shifts:** only `confirmed` and `completed` statuses count as
+ * cover (`COVERING_SHIFT_STATUSES`); everything else does not.
  *
  * **Empty `shift_children`:** an empty set means the shift covers all children
  * for its whole span.
@@ -24,6 +24,11 @@
  * silently, tagged `payload.push_gate: 'digest'`, and are picked up by the
  * evening digest job instead. Dedupe is the `shift_events` keyed-unique
  * index — re-detection never re-pushes or re-tags a row.
+ *
+ * **Partly booked windows don't push** (`computeUnbooked`): if a covering shift
+ * already overlaps the need window, "No one booked" is false, so the leftover
+ * is recorded and shown in-app but never pushed. Exception: `cancelled` and
+ * `declined`, where the gap is fresh news whatever else is booked.
  *
  * **Causes** are supplied by callers, one per trigger: `cancelled` (a cancel
  * request accepted), `declined` (a carer declined a pending shift),
@@ -83,6 +88,21 @@ export interface RaiseUncoveredResult {
   inserted: UncoveredWindow[];
   /** The subset of `inserted` a push actually went out for (within 72h). */
   pushed: UncoveredWindow[];
+}
+
+/**
+ * The uncovered windows where NOBODY is booked — drops the leftovers of a need
+ * window a covering shift already overlaps. A window that comes out identical
+ * with every shift removed is one no shift touched. Every "no one's booked"
+ * push goes through this; in-app surfaces keep showing partial gaps.
+ */
+export function computeUnbooked(
+  args: Parameters<typeof computeUncovered>[0]
+): UncoveredWindow[] {
+  const untouched = new Set(
+    computeUncovered({ ...args, shifts: [] }).map(uncoveredKey)
+  );
+  return computeUncovered(args).filter(w => untouched.has(uncoveredKey(w)));
 }
 
 export class UncoveredCareService {
@@ -171,9 +191,15 @@ export class UncoveredCareService {
     // The 72h gate sits downstream of `actuallyInserted`, never mixed into
     // it: a window first detected far out is still recorded (for the
     // digest), it just doesn't push now. A window that has already ended is
-    // recorded too but never pushed — nothing left to book.
+    // recorded too but never pushed — nothing left to book. Same for the
+    // leftover of a partly booked window, unless a cancel/decline opened it.
+    const freshlyLost = args.cause === 'cancelled' || args.cause === 'declined';
+    const unbooked = new Set(computeUnbooked(args).map(uncoveredKey));
     const pushed = actuallyInserted.filter(
-      w => isImmediate(w) && Date.parse(w.endsAt) > now
+      w =>
+        isImmediate(w) &&
+        Date.parse(w.endsAt) > now &&
+        (freshlyLost || unbooked.has(uncoveredKey(w)))
     );
     if (pushed.length === 0) {
       return { inserted: actuallyInserted, pushed: [] };

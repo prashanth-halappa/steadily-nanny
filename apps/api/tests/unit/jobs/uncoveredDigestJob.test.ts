@@ -7,6 +7,7 @@
 import { beforeAll, describe, expect, it, mock } from 'bun:test';
 import { PUSH_NOTIFICATION_TYPES } from '@steadily-nanny/shared-types/schemas/notification.schema';
 import type { UncoveredWindow } from '@steadily-nanny/shared-types/uncoveredCare';
+import type { UncoveredComputeInputs } from '../../../src/domains/child/services/detectUncoveredCareForDate';
 import type { PushPayload } from '../../../src/domains/notification/types';
 import type {
   ReminderLogClaim,
@@ -20,9 +21,15 @@ import type {
 } from '../../../src/jobs/uncoveredDigestJob';
 
 mock.module('../../../src/db/client', () => ({ db: {} }));
-const { buildUncoveredDigestKey, runUncoveredDigestJob } = await import(
-  '../../../src/jobs/uncoveredDigestJob'
+const loadUncoveredInputsForDate = mock(
+  async (): Promise<UncoveredComputeInputs | null> => null
 );
+mock.module(
+  '../../../src/domains/child/services/detectUncoveredCareForDate',
+  () => ({ loadUncoveredInputsForDate })
+);
+const { buildUncoveredDigestKey, defaultVerifier, runUncoveredDigestJob } =
+  await import('../../../src/jobs/uncoveredDigestJob');
 
 const HOUSEHOLD_ID = 'house-11111111-1111-1111-1111-111111111111';
 const PARENT_ID = 'parent-11111111-1111-1111-1111-111111111111';
@@ -824,5 +831,49 @@ describe('runUncoveredDigestJob — broken household timezone', () => {
         timezone: 'Not/A_Real_Zone',
       })
     );
+  });
+});
+
+describe('defaultVerifier — partly booked care hours', () => {
+  // Production, 2026-12-14: care hours 07:00-09:00, nanny confirmed
+  // 06:45-07:45, and parents were told "No one's booked".
+  const inputs = (status: string): UncoveredComputeInputs => ({
+    timezone: 'America/Los_Angeles',
+    closures: [],
+    needWindows: [
+      {
+        id: 'cm-1',
+        childId: 'child-1',
+        rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+        startTime: '07:00:00',
+        endTime: '09:00:00',
+        startsOn: null,
+        endsOn: null,
+        exdates: [],
+      },
+    ],
+    shifts: [
+      {
+        id: 'shift-1',
+        startsAt: '2027-01-12T14:45:00.000Z',
+        endsAt: '2027-01-12T15:45:00.000Z',
+        status,
+        children: [{ childId: 'child-1', startsAt: null, endsAt: null }],
+      },
+    ],
+  });
+
+  it('reports nothing when a confirmed shift covers part of the window', async () => {
+    loadUncoveredInputsForDate.mockResolvedValueOnce(inputs('confirmed'));
+    expect(
+      await defaultVerifier.liveWindows(HOUSEHOLD_ID, '2027-01-12')
+    ).toEqual([]);
+  });
+
+  it('still reports the window when that shift was declined', async () => {
+    loadUncoveredInputsForDate.mockResolvedValueOnce(inputs('declined'));
+    expect(
+      await defaultVerifier.liveWindows(HOUSEHOLD_ID, '2027-01-12')
+    ).toHaveLength(1);
   });
 });

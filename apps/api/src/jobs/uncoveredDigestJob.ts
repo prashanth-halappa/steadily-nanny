@@ -30,8 +30,8 @@
  * VERIFY BY RECOMPUTE, ALWAYS. A `shift_events` row proves a window WAS
  * uncovered when written, never that it still is — a parent may have booked
  * cover since. Every candidate, from either clause, is checked against a
- * fresh `computeUncovered` run (`loadUncoveredInputsForDate` +
- * `computeUncovered`, the same pair `detectUncoveredCareForDate` uses) and
+ * fresh `computeUnbooked` run over `loadUncoveredInputsForDate` (so a need
+ * window a confirmed shift already covers part of is not reported) and
  * dropped if its key is no longer in the live set. Skipping this would tell a
  * parent "no one's booked" about a shift that now exists — the worst failure
  * this feature can have. Likewise, a window whose `endsAt` is at or before now
@@ -78,7 +78,6 @@ import {
 } from '@steadily-nanny/shared-types/locale';
 import { PUSH_NOTIFICATION_TYPES } from '@steadily-nanny/shared-types/schemas/notification.schema';
 import {
-  computeUncovered,
   type UncoveredWindow,
   uncoveredKey,
 } from '@steadily-nanny/shared-types/uncoveredCare';
@@ -89,6 +88,7 @@ import { ChildCommitmentRepository } from '../domains/child/repositories/childCo
 import { ChildRepository } from '../domains/child/repositories/childRepository';
 import { loadUncoveredInputsForDate } from '../domains/child/services/detectUncoveredCareForDate';
 import {
+  computeUnbooked,
   formatPushShortDate,
   formatPushTime12h,
 } from '../domains/child/services/uncoveredCareService';
@@ -164,7 +164,8 @@ export interface UncoveredDigestCandidateSource {
 
 export interface UncoveredDigestVerifier {
   /**
-   * Recompute what's genuinely uncovered for this household/date RIGHT NOW.
+   * Recompute where nobody is booked for this household/date RIGHT NOW.
+   * Leftovers of a partly booked window are excluded (`computeUnbooked`).
    * `null` means the household is gone.
    */
   liveWindows(
@@ -186,14 +187,14 @@ export function buildUncoveredDigestKey(
   return `uncovered_digest:${householdId}:${localDate}`;
 }
 
-/** The real verifier: the same `loadUncoveredInputsForDate` + `computeUncovered` pair every other caller shares. */
+/** The real verifier: `loadUncoveredInputsForDate` + `computeUnbooked`, the same rule the immediate push applies. */
 export const defaultVerifier: UncoveredDigestVerifier = {
   async liveWindows(householdId, localDate) {
     const inputs = await loadUncoveredInputsForDate(householdId, localDate);
     if (!inputs) {
       return null;
     }
-    return computeUncovered({
+    return computeUnbooked({
       localDate,
       timezone: inputs.timezone,
       needWindows: inputs.needWindows,

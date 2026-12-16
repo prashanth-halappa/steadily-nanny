@@ -239,6 +239,16 @@ nothing left to book, and a "No one booked" push about this morning's gap at
 (`SHIFT_DECLINED` / `SHIFT_CANCELLED`) fires instead. A window already in
 progress (`startsAt < now < endsAt`) still pushes whole.
 
+**Partly booked windows never push.** Both the immediate push and the digest
+say "No one booked", which is false when a confirmed shift already covers part
+of the need window (care hours 7–9, nanny confirmed 6:45–7:45). `computeUnbooked`
+(`uncoveredCareService.ts`) drops those leftovers from pushes; the event row is
+still written and every in-app surface still shows the gap, because
+`computeUncovered` is unchanged. Exception: the immediate push for a
+`cancelled` / `declined` cause, where the gap is fresh news whatever else is
+booked. **The cost:** a large gap beside a short confirmed shift is visible only
+in the app.
+
 ### Evening digest
 
 `runUncoveredDigestJob` (`apps/api/src/jobs/uncoveredDigestJob.ts`) tells
@@ -269,8 +279,7 @@ evening digest never reports a gap that has already passed.
 **Every candidate is re-verified by recompute before it counts.** A
 `shift_events` row proves a window *was* uncovered when written, never that it
 still is — a parent may have booked cover since. Both clauses are checked
-against a fresh `loadUncoveredInputsForDate` + `computeUncovered` (the same
-pair `detectUncoveredCareForDate` uses) and dropped if the key is no longer in
+against a fresh `loadUncoveredInputsForDate` + `computeUnbooked` and dropped if the key is no longer in
 the live set. Skipping this would tell a parent "no one's booked" about a
 shift that now exists.
 
