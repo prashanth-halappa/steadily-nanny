@@ -14,6 +14,8 @@ import type {
   QueryTimesheetInput,
   ReopenTimesheetInput,
   Timesheet,
+  TimesheetEarningsSummary,
+  TimesheetListItem,
   TimesheetThread,
   TimesheetWeek,
 } from '@steadily-nanny/shared-types/schemas/timesheet.schema';
@@ -61,6 +63,8 @@ export type {
   QueryTimesheetInput,
   ReopenTimesheetInput,
   Timesheet,
+  TimesheetEarningsSummary,
+  TimesheetListItem,
   TimesheetThread,
   TimesheetWeek,
 };
@@ -89,7 +93,7 @@ export const timesheetApi = {
    * filter (see `apps/api/src/domains/timesheet/routes/householdTimesheetRoutes.ts`),
    * unlike the time-entries list, so `getWeek` below filters client-side.
    */
-  list: async (householdId: string): Promise<Timesheet[]> => {
+  list: async (householdId: string): Promise<TimesheetListItem[]> => {
     const response = await apiClient.get(
       timesheetEndpoints.listForHousehold(householdId)
     );

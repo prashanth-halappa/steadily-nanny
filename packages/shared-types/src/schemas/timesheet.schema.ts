@@ -566,9 +566,34 @@ export const ApproveTimesheetSchema = z.object({
   }).nullish(),
 });
 
+/**
+ * A week's gross as the LIST row shows it (Direction C's inbox week row).
+ *
+ * NOT the raw `timesheets.gross_minor`/`currency` snapshot columns — those
+ * stay stripped (`toWireTimesheet`). This is the `ok` arm of the SAME
+ * live/frozen state `GET /timesheets/:id` returns, reduced to its two display
+ * figures, so the list and the week view can never disagree: an approved
+ * week's frozen gross, an unapproved week's live one. Nested rather than two
+ * flat fields so the names cannot be mistaken for the stripped columns, and
+ * so an amount can never arrive without its currency.
+ *
+ * `null` whenever the week read has no gross: `no_arrangement`,
+ * `currency_change`, `hours_only` (legacy approval, unreadable snapshot,
+ * carer removed). `.optional()` so a response from an older API still parses.
+ */
+export const TimesheetEarningsSummarySchema = z.object({
+  gross_minor: z.int().min(0),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+});
+
+/** One row of the household list: the timesheet plus its `earnings_summary`. */
+export const TimesheetListItemSchema = TimesheetSchema.extend({
+  earnings_summary: TimesheetEarningsSummarySchema.nullable().optional(),
+});
+
 /** List response envelope. */
 export const TimesheetListResponseSchema = z.object({
-  timesheets: z.array(TimesheetSchema),
+  timesheets: z.array(TimesheetListItemSchema),
 });
 
 export type Timesheet = z.infer<typeof TimesheetSchema>;
@@ -576,6 +601,10 @@ export type TimesheetAdjustment = z.infer<typeof TimesheetAdjustmentSchema>;
 export type ApproveTimesheetInput = z.infer<typeof ApproveTimesheetSchema>;
 export type QueryTimesheetInput = z.infer<typeof QueryTimesheetSchema>;
 export type ReopenTimesheetInput = z.infer<typeof ReopenTimesheetSchema>;
+export type TimesheetEarningsSummary = z.infer<
+  typeof TimesheetEarningsSummarySchema
+>;
+export type TimesheetListItem = z.infer<typeof TimesheetListItemSchema>;
 export type TimesheetListResponse = z.infer<typeof TimesheetListResponseSchema>;
 
 // =============================================================================

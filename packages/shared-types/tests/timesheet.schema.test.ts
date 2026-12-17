@@ -11,6 +11,7 @@ import {
   TIME_ENTRY_STATUSES,
   TIMESHEET_STATUSES,
   TimeEntrySchema,
+  TimesheetListResponseSchema,
   TimesheetSchema,
 } from '../src/schemas/timesheet.schema';
 
@@ -278,6 +279,40 @@ describe('timesheet.schema', () => {
 
     it('accepts a timesheet with no household_member_id (pre-058 data)', () => {
       expect(TimesheetSchema.safeParse(validTimesheet).success).toBe(true);
+    });
+
+    it('a list row carries earnings_summary: an amount, null, or absent (older API)', () => {
+      const withSummary = {
+        ...validTimesheet,
+        earnings_summary: { gross_minor: 46_200, currency: 'GBP' },
+      };
+      const parsed = TimesheetListResponseSchema.parse({
+        timesheets: [
+          withSummary,
+          { ...validTimesheet, earnings_summary: null },
+          validTimesheet,
+        ],
+      });
+      expect(parsed.timesheets.map(t => t.earnings_summary)).toEqual([
+        { gross_minor: 46_200, currency: 'GBP' },
+        null,
+        undefined,
+      ]);
+    });
+
+    it('a list row refuses a negative or fractional gross and a malformed currency', () => {
+      for (const earnings_summary of [
+        { gross_minor: -1, currency: 'GBP' },
+        { gross_minor: 1.5, currency: 'GBP' },
+        { gross_minor: 100, currency: 'gbp' },
+        { gross_minor: 100 },
+      ]) {
+        expect(
+          TimesheetListResponseSchema.safeParse({
+            timesheets: [{ ...validTimesheet, earnings_summary }],
+          }).success
+        ).toBe(false);
+      }
     });
 
     it('TimesheetSchema accepts parent_viewed_at as null, an ISO string, or absent', () => {

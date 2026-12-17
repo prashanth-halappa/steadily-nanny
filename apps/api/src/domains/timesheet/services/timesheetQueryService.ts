@@ -32,6 +32,7 @@
 import type { Payment } from '@steadily-nanny/shared-types/schemas/payment.schema';
 import type { ShiftEvent } from '@steadily-nanny/shared-types/schemas/shift.schema';
 import type {
+  TimesheetListItem,
   TimesheetThread,
   TimesheetWeek,
   WeekEarningsStateResult,
@@ -309,13 +310,18 @@ export class TimesheetQueryService {
    * member — active, or removed with a payroll read scope
    * (`assertPayrollReader`).
    *
-   * Deliberately NOT earnings-bearing: pricing every week in a household's
-   * whole history on every list read would be several queries per row, and
-   * the list is a navigation surface, not a pay statement. A caller that
-   * wants a figure asks for the one week it is showing
-   * (`getWeekWithEarnings`) — which is also the only path with the
-   * legacy/corrupt handling. The raw snapshot columns are stripped here for
-   * that exact reason.
+   * Each row carries `earnings_summary` (Direction C's inbox week row): the
+   * gross and currency from `earningsFor` — the SAME live/frozen decision
+   * `getWeekWithEarnings` makes, legacy/corrupt/carer-removed handling
+   * included — or `null` when that state has no gross. The raw snapshot
+   * columns are still stripped (`toWireTimesheet`); the summary is the
+   * state-resolved figure, never the column.
+   *
+   * Approved weeks read their frozen snapshot (no query). Only UNAPPROVED
+   * weeks are priced live, which is several queries each, run in parallel.
+   * ponytail: one engine call per unapproved week; if a household ever
+   * accumulates many unapproved weeks, price only the inbox's window or add
+   * a batched engine read.
    *
    * `carerId` narrows to ONE carer. A caller resolving "the row for this
    * week" out of the unscoped list picks by week alone and binds to whichever
@@ -326,13 +332,27 @@ export class TimesheetQueryService {
     userId: string,
     householdId: string,
     carerId?: string
-  ): Promise<Timesheet[]> {
+  ): Promise<TimesheetListItem[]> {
     const scope = await this.assertPayrollReader(userId, householdId);
     const rows = await this.timesheetRepo.listForHousehold(
       householdId,
       scope.kind === 'own' ? scope.carerId : carerId
     );
-    return rows.map(row => toWireTimesheet(row));
+    return Promise.all(
+      rows.map(async row => {
+        const earnings = await this.earningsFor(row);
+        return {
+          ...toWireTimesheet(row),
+          earnings_summary:
+            earnings.status === WEEK_EARNINGS_STATES.OK
+              ? {
+                  gross_minor: earnings.gross_minor,
+                  currency: earnings.currency,
+                }
+              : null,
+        };
+      })
+    );
   }
 
   /**

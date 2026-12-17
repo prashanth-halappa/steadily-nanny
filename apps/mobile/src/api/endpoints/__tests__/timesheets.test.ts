@@ -60,6 +60,31 @@ describe('timesheetApi.list', () => {
     );
     expect(result).toHaveLength(1);
   });
+
+  it('passes each row’s earnings_summary through, and tolerates its absence', async () => {
+    apiClient.get.mockResolvedValue({
+      data: {
+        data: {
+          timesheets: [
+            {
+              ...validTimesheet,
+              earnings_summary: { gross_minor: 46_200, currency: 'GBP' },
+            },
+            { ...validTimesheet, earnings_summary: null },
+            validTimesheet,
+          ],
+        },
+      },
+    });
+
+    const result = await timesheetApi.list(validTimesheet.household_id);
+
+    expect(result.map((t: any) => t.earnings_summary)).toEqual([
+      { gross_minor: 46_200, currency: 'GBP' },
+      null,
+      undefined,
+    ]);
+  });
 });
 
 describe('timesheetApi.getWeek', () => {

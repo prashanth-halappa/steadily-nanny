@@ -269,10 +269,14 @@ describe('TimesheetQueryService.listTimesheetsForHousehold', () => {
       makeTimeEntryRepo(),
       makeTimesheetRepo(),
       makeMemberRepo(),
-      makeHouseholdRepo()
+      makeHouseholdRepo(),
+      makeEarnings()
     );
     expect(await svc.listTimesheetsForHousehold('u1', 'h1')).toEqual([
-      timesheet,
+      {
+        ...timesheet,
+        earnings_summary: { gross_minor: 14_800, currency: 'GBP' },
+      },
     ]);
   });
 });
@@ -856,6 +860,98 @@ describe('TimesheetQueryService — the raw snapshot columns never reach the wir
 });
 
 // =============================================================================
+// Direction C — the inbox week row shows the week's gross. `earnings_summary`
+// is the SAME live/frozen decision the week read makes, reduced to its two
+// display figures, so the list and the week view can never disagree.
+// =============================================================================
+
+describe('TimesheetQueryService.listTimesheetsForHousehold — earnings_summary', () => {
+  it('prices an unapproved week live, exactly as the week read does', async () => {
+    const earnings = makeEarnings();
+    const svc = new TimesheetQueryService(
+      makeTimeEntryRepo(),
+      makeTimesheetRepo(),
+      makeMemberRepo(),
+      makeHouseholdRepo(),
+      earnings
+    );
+
+    const [row] = await svc.listTimesheetsForHousehold('u1', 'h1');
+
+    expect(earnings.computeForWeek).toHaveBeenCalledWith(
+      'h1',
+      'carer-1',
+      '2026-08-03'
+    );
+    expect(row?.earnings_summary).toEqual({
+      gross_minor: 14_800,
+      currency: 'GBP',
+    });
+  });
+
+  it('reads an approved week from its frozen snapshot, never a live recompute', async () => {
+    const earnings = makeEarnings({
+      computeForWeek: mock(async () => raisedEarnings),
+    });
+    const svc = new TimesheetQueryService(
+      makeTimeEntryRepo(),
+      makeTimesheetRepo({
+        listForHousehold: mock(async () => [approvedTimesheet]),
+      }),
+      makeMemberRepo(),
+      makeHouseholdRepo(),
+      earnings
+    );
+
+    const [row] = await svc.listTimesheetsForHousehold('u1', 'h1');
+
+    expect(earnings.computeForWeek).not.toHaveBeenCalled();
+    expect(row?.earnings_summary).toEqual({
+      gross_minor: 14_800,
+      currency: 'GBP',
+    });
+  });
+
+  it('is null when the week has no agreed rate', async () => {
+    const noArrangement: WeekEarnings = {
+      status: 'no_arrangement',
+      week_start: '2026-08-03',
+      unpriced_dates: ['2026-08-03'],
+    };
+    const svc = new TimesheetQueryService(
+      makeTimeEntryRepo(),
+      makeTimesheetRepo(),
+      makeMemberRepo(),
+      makeHouseholdRepo(),
+      makeEarnings({ computeForWeek: mock(async () => noArrangement) })
+    );
+
+    const [row] = await svc.listTimesheetsForHousehold('u1', 'h1');
+
+    expect(row?.earnings_summary).toBeNull();
+  });
+
+  it('is null for a legacy approval (no snapshot) and a removed carer', async () => {
+    const svc = new TimesheetQueryService(
+      makeTimeEntryRepo(),
+      makeTimesheetRepo({
+        listForHousehold: mock(async () => [
+          { ...approvedTimesheet, id: 'ts-legacy', earnings: null },
+          { ...timesheet, id: 'ts-gone', carer_id: null },
+        ]),
+      }),
+      makeMemberRepo(),
+      makeHouseholdRepo(),
+      makeEarnings()
+    );
+
+    const rows = await svc.listTimesheetsForHousehold('u1', 'h1');
+
+    expect(rows.map(r => r.earnings_summary)).toEqual([null, null]);
+  });
+});
+
+// =============================================================================
 // F-B1-3 (API half) — nothing was scoped by carer, so a two-carer household
 // summed every carer's hours into whichever timesheet came back first.
 // F-B3b-3 (timesheet half) — a removed nanny kept write access, because the
@@ -890,7 +986,8 @@ describe('TimesheetQueryService.listTimesheetsForHousehold — carer scoping (F-
       makeTimeEntryRepo(),
       timesheetRepo,
       makeMemberRepo(),
-      makeHouseholdRepo()
+      makeHouseholdRepo(),
+      makeEarnings()
     );
 
     await svc.listTimesheetsForHousehold('u1', 'h1', 'carer-1');
@@ -1118,7 +1215,8 @@ describe('TimesheetQueryService.listTimesheetsForHousehold — removed members',
       makeTimeEntryRepo(),
       timesheetRepo,
       makeRemovedMemberRepo('parent', 'parent-1'),
-      makeHouseholdRepo()
+      makeHouseholdRepo(),
+      makeEarnings()
     );
 
     await svc.listTimesheetsForHousehold('parent-1', 'h1');
@@ -1135,7 +1233,8 @@ describe('TimesheetQueryService.listTimesheetsForHousehold — removed members',
       makeTimeEntryRepo(),
       timesheetRepo,
       makeRemovedMemberRepo('nanny', 'carer-1'),
-      makeHouseholdRepo()
+      makeHouseholdRepo(),
+      makeEarnings()
     );
 
     await svc.listTimesheetsForHousehold('carer-1', 'h1', 'carer-2');
