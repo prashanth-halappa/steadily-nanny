@@ -191,6 +191,12 @@ mock.module('@/src/store/todayCardDismissalStore', () => ({
   useCardDismissal: () => ({ isDismissed: () => false, dismiss: () => {} }),
 }));
 
+// Direction C's greeting reads the profile name; this file renders without
+// a QueryClient, so the greeting falls back to the plain title.
+mock.module('@/src/hooks/queries/useUserProfile', () => ({
+  useUserProfile: () => ({ data: undefined }),
+}));
+
 let TodayScreen: typeof import('../components/TodayScreen').TodayScreen;
 
 beforeAll(async () => {

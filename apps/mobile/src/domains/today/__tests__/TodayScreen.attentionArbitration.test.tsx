@@ -165,6 +165,12 @@ let mockUseInboxItems: ReturnType<typeof mock>;
 let mockUseUncoveredToday: ReturnType<typeof mock>;
 let mockUseIsOnboarded: ReturnType<typeof mock>;
 let mockUseTermsGate: ReturnType<typeof mock>;
+// Direction C's greeting reads the profile name; this file renders without
+// a QueryClient, so the greeting falls back to the plain title.
+mock.module('@/src/hooks/queries/useUserProfile', () => ({
+  useUserProfile: () => ({ data: undefined }),
+}));
+
 let TodayScreen: typeof import('../components/TodayScreen').TodayScreen;
 
 beforeAll(async () => {

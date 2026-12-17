@@ -50,12 +50,23 @@ describe('TodayScreen layout', () => {
     expect(trailingAt).toBeLessThan(slotAt);
   });
 
-  it('keeps the slot above the household switcher, the first card in the feed', () => {
+  // Direction C: the switcher is the family subtitle under the greeting —
+  // part of the header band, still above the slot, never in the feed.
+  it('puts the household switcher in the header band, above the slot', () => {
+    const headerAt = screenSource.indexOf('testID="today-header"');
     const slotAt = screenSource.indexOf('<PinnedSlot>{');
     const switcherAt = screenSource.indexOf('<HouseholdSwitcher />');
 
-    expect(switcherAt).toBeGreaterThan(-1);
-    expect(slotAt).toBeLessThan(switcherAt);
+    expect(switcherAt).toBeGreaterThan(headerAt);
+    expect(switcherAt).toBeLessThan(slotAt);
+    expect(screenSource.indexOf('<HouseholdSwitcher />', slotAt)).toBe(-1);
+  });
+
+  // D-T2 (owner-approved removal): the mood illustration is gone; the
+  // greeting is the title.
+  it('draws no mood illustration and greets by name', () => {
+    expect(screenSource).not.toContain('today-hero-art');
+    expect(screenSource).toContain('greetingKey');
   });
 
   it('never floats the slot over the feed', () => {

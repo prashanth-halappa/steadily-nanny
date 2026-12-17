@@ -76,7 +76,11 @@
       "youCovering": "You're covering {{start}} – {{end}}.",
       "parentCovering": "{{parentName}} is covering {{start}} – {{end}}.",
       "runningLate": "{{name}} says they're running late.",
-      "parentCoveringNanny": "Parent is covering {{start}} – {{end}}. Your day starts {{end}} as planned."
+      "parentCoveringNanny": "Parent is covering {{start}} – {{end}}. Your day starts {{end}} as planned.",
+      "isWith": "{{name}} is with {{children}}",
+      "isHere": "{{name}} is here",
+      "sinceUntil": "since {{since}} · until {{until}}",
+      "sinceOnly": "since {{since}}"
     },
     "status": {
       "confirmed": "Confirmed",
@@ -344,5 +348,33 @@
     "save": "Save start time",
     "futureStartError": "A start time can't be in the future.",
     "differentDayError": "A start time has to be on the same day you clocked in."
+  },
+  "greeting": {
+    "morning": "Good morning, {{name}}",
+    "afternoon": "Good afternoon, {{name}}",
+    "evening": "Good evening, {{name}}",
+    "hi": "Hi {{name}}"
+  },
+  "onTheClockWith": "On the clock · with {{children}}",
+  "liveUntil": "Until {{time}}",
+  "hoursSaved": "Your hours are saved as you go",
+  "restOfWeek": {
+    "title": "Rest of the week",
+    "scheduleLink": "Schedule",
+    "notBooked": "Not booked",
+    "asked": "Asked",
+    "noCare": "No care planned",
+    "askCarer": "Ask {{name}}",
+    "askSomeone": "Ask someone",
+    "row": "{{start}}–{{end}} · {{name}}"
+  },
+  "waitingOnYou": {
+    "title": "Waiting on you"
+  },
+  "approveWeek": {
+    "title": "Approve the week",
+    "fromCarer": "from {{name}}",
+    "atRate": "at {{rate}}/hr",
+    "cta": "Review and approve"
   }
 }

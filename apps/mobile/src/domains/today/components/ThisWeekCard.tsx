@@ -21,12 +21,19 @@ import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Icon } from '@/lib/icons/iconWithClassName';
 import { Section } from '@/src/components/ui/section';
+import { Small } from '@/src/components/ui/typography';
 import { ThisWeeksShiftsCard } from '@/src/domains/schedule';
-import { SETUP_ROLES, type SetupRole } from '@/src/domains/setup/types';
+import {
+  canViewParentSchedule,
+  isParentEditorRole,
+  SETUP_ROLES,
+  type SetupRole,
+} from '@/src/domains/setup/types';
 import { useCurrentPayArrangement } from '@/src/hooks/queries/useCurrentPayArrangement';
 import { useAuthStore } from '@/src/store/auth';
 import { AddMissedHoursCard } from './AddMissedHoursCard';
 import { NannyWeekLine } from './NannyWeekLine';
+import { RestOfWeekSection } from './RestOfWeekSection';
 
 /**
  * How long after terms are agreed the recovery headline stays true. A week:
@@ -71,6 +78,9 @@ export function ThisWeekCard({
   const justAgreedTerms =
     !!arrangementCreatedAt &&
     Date.now() - Date.parse(arrangementCreatedAt) < NEW_ARRANGEMENT_MAX_AGE_MS;
+  // Direction C: a parent/helper reads "Rest of the week" (cover rows, with
+  // the next-up card as its own fallback); a carer keeps "This week".
+  const isParentView = canViewParentSchedule(role);
   const href = (
     role === SETUP_ROLES.NANNY
       ? '/(private)/(tabs)/hours'
@@ -80,13 +90,19 @@ export function ThisWeekCard({
   return (
     <View testID="today-this-week-card">
       <Section
-        title={t('thisWeek.title')}
+        title={isParentView ? t('restOfWeek.title') : t('thisWeek.title')}
         right={
-          <Icon
-            icon={ChevronRight}
-            size={18}
-            className="text-muted-foreground"
-          />
+          isParentView ? (
+            <Small className="text-primary" weight="medium">
+              {t('restOfWeek.scheduleLink')}
+            </Small>
+          ) : (
+            <Icon
+              icon={ChevronRight}
+              size={18}
+              className="text-muted-foreground"
+            />
+          )
         }
         // No `first`: the clock-in card sits above this on Today, so the
         // section takes its full 32px of clearance. `first` is only for a
@@ -118,7 +134,16 @@ export function ThisWeekCard({
           />
         ) : null}
 
-        <ThisWeeksShiftsCard />
+        {isParentView ? (
+          <RestOfWeekSection
+            householdId={householdId}
+            timeZone={timeZone}
+            weekStartsOn={weekStartsOn}
+            canAsk={isParentEditorRole(role) && !isPastMember}
+          />
+        ) : (
+          <ThisWeeksShiftsCard />
+        )}
       </Section>
     </View>
   );

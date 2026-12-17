@@ -22,6 +22,7 @@ let ThisWeekCard: typeof import('../components/ThisWeekCard').ThisWeekCard;
 let mockPush: ReturnType<typeof mock>;
 let mockArrangement: ReturnType<typeof mock>;
 let lastMissedHoursProps: Record<string, unknown> | null = null;
+let lastRestOfWeekProps: Record<string, unknown> | null = null;
 
 beforeAll(async () => {
   mockPush = mock();
@@ -50,6 +51,15 @@ beforeAll(async () => {
     useAuthStore: (selector: (s: unknown) => unknown) =>
       selector({ session: { user: { id: 'carer-week-1' } } }),
   }));
+  mock.module('@/src/domains/today/components/RestOfWeekSection', () => {
+    const React = require('react');
+    return {
+      RestOfWeekSection: (props: Record<string, unknown>) => {
+        lastRestOfWeekProps = props;
+        return React.createElement('View', { testID: 'rest-of-week-stub' });
+      },
+    };
+  });
   mock.module('@/src/domains/schedule', () => ({
     // Both no-schedule cards render null on an ordinary day; stubbed so this
     // suite's subject is the only thing under test.
@@ -84,12 +94,26 @@ describe('ThisWeekCard', () => {
     expect(getByTestId('this-weeks-shifts-stub')).toBeTruthy();
   });
 
-  it('shows a parent only the shifts half — the other two are her pay, not his', () => {
+  // Direction C: a parent's shifts half is "Rest of the week" (which falls
+  // back to the next-up card itself when nothing is left this week).
+  it('shows a parent only the rest of the week — the other two are her pay, not his', () => {
     const { queryByTestId, getByTestId } = renderCard('parent');
 
-    expect(getByTestId('this-weeks-shifts-stub')).toBeTruthy();
+    expect(getByTestId('rest-of-week-stub')).toBeTruthy();
+    expect(lastRestOfWeekProps).toMatchObject({
+      householdId: HOUSEHOLD_ID,
+      timeZone: 'UTC',
+      weekStartsOn: 1,
+      canAsk: true,
+    });
+    expect(queryByTestId('this-weeks-shifts-stub')).toBeNull();
     expect(queryByTestId('nanny-week-line-stub')).toBeNull();
     expect(queryByTestId('add-missed-hours-stub')).toBeNull();
+  });
+
+  it('keeps the next-up card for a nanny, never the parent cover rows', () => {
+    const { queryByTestId } = renderCard('nanny');
+    expect(queryByTestId('rest-of-week-stub')).toBeNull();
   });
 
   // Every write on a household she was removed from 403s server-side.
@@ -116,12 +140,19 @@ describe('ThisWeekCard', () => {
   });
 
   it('localizes the eyebrow through the today namespace', () => {
-    const { getByTestId } = renderCard('parent');
+    const { getByTestId } = renderCard('nanny');
     expect(
       within(getByTestId('today-this-week-eyebrow-label')).getByText(
         'thisWeek.title'
       )
     ).toBeTruthy();
+  });
+
+  it('titles the parent section "Rest of the week" with a Schedule link', () => {
+    const { getByTestId } = renderCard('parent');
+    const header = within(getByTestId('today-this-week-eyebrow-label'));
+    expect(header.getByText('restOfWeek.title')).toBeTruthy();
+    expect(header.getByText('restOfWeek.scheduleLink')).toBeTruthy();
   });
 });
 

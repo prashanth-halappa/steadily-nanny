@@ -8,6 +8,71 @@ Owner: `apps/mobile/src/domains/today/components/TodayScreen.tsx` and its cards.
 
 ---
 
+## 0. Direction C (Hybrid) — as built, 2026-12
+
+Design: `project/Hybrid-ParentToday.dc.html`, `project/Hybrid-NannyToday.dc.html`.
+C is a restyle and a re-order; **nothing on Today was removed except the mood
+illustration** (owner-approved, D-T2). `resolveAttentionOwner` /
+`resolveSlotOccupant` are unchanged, so the slot still holds exactly one item.
+
+Column, top to bottom:
+
+1. `ScreenWash` (apricot while anyone is on the clock) → `CrossFamilyStrip`.
+2. Header band: H1 greeting in the household zone ("Good morning, Sam" for a
+   parent/helper, "Hi Andrea" for a carer; "Today" until the profile name
+   loads) · date line (`Thursday 17 Dec · The Ruiz family` when there is one
+   household) · `HouseholdSwitcher` as the family subtitle (same
+   `household-switcher-*` testIDs; only with >1 or a past household) ·
+   "This family" link (carer) · lead line / retry · child chips (parent) ·
+   the gear (`header-settings`) as trailing chrome.
+3. `PinnedSlot` — one item, as before.
+4. Feed: the status hero when it is not in the slot (parent `TodayCoverage`,
+   nanny `ClockInCard`) → the action group (`TodayAttentionCard`,
+   `PendingOfferCard`, `TermsProposalCard`, `PendingScheduleCard`,
+   `NoWeekYetCard`; a carer reads them under **"Waiting on you"**, shown only
+   when one of them is in the feed) → `ThisWeekCard` → standalone handoff →
+   the **quiet feed** (joined / moments / member-left / week-approved /
+   invite-waiting / weekly-hours-not-set / send-my-terms / emergency contact).
+   Each quiet card renders nothing on an ordinary day, so a normal day reads
+   like C.
+
+New pieces (all in `domains/today`):
+
+- **Parent status hero** (`TodayCoverage` live plan line): apricot `live`
+  card, avatar, "Andrea is with Nia" / "since 8:02 · until 17:00". No
+  elapsed timer for the parent. Child names come from the live shift's
+  `shift_children` (`PlanLine.childIds`). Every other coverage state, the gap
+  actions, the day bar and the handoff footer are unchanged.
+- **Nanny clock hero** (`ClockInCard` on-clock state): "On the clock · with
+  Nia", the timer, a since/until progress bar when the matched shift has an
+  end (`today-live-progress`, `today-live-until`), the pressable start-time
+  row (`today-start-time-row`), "Your hours are saved as you go"
+  (`today-live-saved`) **only for a server-confirmed entry**, a filled Clock
+  out, and Discard entry still visible on the card (not behind a menu).
+- **Action card** (`TodayAttentionCard`): same headline and count as
+  `NeedsAttentionCard`. `submitted_week` → "Approve the week", range, hours,
+  and £ + rate only when the week's earnings are `ok`; CTA opens the Hours
+  week. `pending_shift` → inline Accept / Decline (decline confirms, refusal
+  inline, closed-household gate) plus "Open the shift". Every other kind is
+  `NeedsAttentionCard` itself. Zone, currency and family name come from the
+  item's household.
+- **Rest of the week** (parent/helper `ThisWeekCard`): header "Rest of the
+  week" + "Schedule"; rows from tomorrow to the week's end built from
+  `buildCoverDays` — shift ("Asked" while pending, `today-next-up-${id}`),
+  gap ("Not booked" + Ask {carer} for a parent editor, same extra-shift route
+  and gates as the coverage gap), pending usual-week slice ("Asked"), and
+  folded empty days ("No care planned"). Skeleton/retry until every read
+  settles (`today-shifts-skeleton`, `today-shifts-retry`). With no shift left
+  this week, `ThisWeeksShiftsCard` renders below as the "Next" fallback
+  (next shift even if next week, or why there is none).
+
+Not done in this pass (shared files outside Today's area): the avatar-initial
+settings button (`SettingsHeaderButton` is shared and pinned by
+`settings-reachability.test.ts`), C's 56px timer (no typography token; the
+`Timer` token stays), and "Sam asked" (the asker is not on the inbox item).
+
+---
+
 ## 1. What is on the screen today, and why it reads flat
 
 The reference capture is the parent view at 15:15 on 10 Aug, one household, two
@@ -368,7 +433,11 @@ was cancelled"), never to a person.
 
 ---
 
-## 6. Illustration — the state-driven spot
+## 6. Illustration — the state-driven spot (REMOVED in Direction C)
+
+> **Removed 2026-12 (Direction C, D-T2, owner-approved).** Today no longer
+> renders the mood art; the greeting is the band's title. `resolveHeroMood`
+> still picks the lead sentence. Kept below as history.
 
 One asset slot, three variants, 104×104pt at the right of the hero band. It
 changes with the day's shape, which is what stops it becoming wallpaper:

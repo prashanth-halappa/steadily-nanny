@@ -143,6 +143,12 @@ mock.module('@/src/domains/today/hooks/useTodayCoverRows', () => ({
 
 const HOUSEHOLD_ID = 'household-wash-1';
 
+// Direction C's greeting reads the profile name; this file renders without
+// a QueryClient, so the greeting falls back to the plain title.
+mock.module('@/src/hooks/queries/useUserProfile', () => ({
+  useUserProfile: () => ({ data: undefined }),
+}));
+
 let TodayScreen: typeof import('../components/TodayScreen').TodayScreen;
 let mockUseHouseholdIsLive: ReturnType<typeof mock>;
 let mockUseActiveHousehold: ReturnType<typeof mock>;

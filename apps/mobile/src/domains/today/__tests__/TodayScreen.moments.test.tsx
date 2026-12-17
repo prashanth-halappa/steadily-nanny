@@ -141,6 +141,12 @@ const HOUSEHOLD_ID = 'household-moments-1';
 const NANNY_USER_ID = 'nanny-user-1';
 const VIEWER_ID = 'order-user-1';
 
+// Direction C's greeting reads the profile name; this file renders without
+// a QueryClient, so the greeting falls back to the plain title.
+mock.module('@/src/hooks/queries/useUserProfile', () => ({
+  useUserProfile: () => ({ data: undefined }),
+}));
+
 let TodayScreen: typeof import('../components/TodayScreen').TodayScreen;
 
 function memberJoined(
@@ -427,13 +433,15 @@ describe('TodayScreen — milestone moments', () => {
     expect(all).not.toContain('first-week-approved');
   });
 
-  it('renders the moment cards after today-children and before needs-attention', () => {
+  // Direction C (D-T1): moments are one-time cards, so they live in the
+  // quiet feed — below the action card and the week, never above them.
+  it('renders the moment cards in the quiet feed, after needs-attention and the week', () => {
     mockMembers = [memberJoined(1, { userId: NANNY_USER_ID, role: 'nanny' })];
 
     const parent = renderScreen('parent');
     expect(parent.tree.getByTestId('today-children')).toBeTruthy();
     expect(parent.feed.indexOf('nanny-joined')).toBeGreaterThan(-1);
-    expect(parent.feed.indexOf('nanny-joined')).toBeLessThan(
+    expect(parent.feed.indexOf('nanny-joined')).toBeGreaterThan(
       parent.feed.indexOf('needs-attention')
     );
 
@@ -451,10 +459,10 @@ describe('TodayScreen — milestone moments', () => {
     const nanny = renderScreen('nanny');
     expect(nanny.feed.indexOf('first-clock-in')).toBeGreaterThan(-1);
     expect(nanny.feed.indexOf('first-week-approved')).toBeGreaterThan(-1);
-    expect(nanny.feed.indexOf('first-clock-in')).toBeLessThan(
+    expect(nanny.feed.indexOf('first-clock-in')).toBeGreaterThan(
       nanny.feed.indexOf('this-week')
     );
-    expect(nanny.feed.indexOf('first-week-approved')).toBeLessThan(
+    expect(nanny.feed.indexOf('first-week-approved')).toBeGreaterThan(
       nanny.feed.indexOf('this-week')
     );
   });
