@@ -1,5 +1,5 @@
 {
-  "title": "Hours",
+  "title": "Hours & pay",
   "draftEmpty": {
     "title": "Nothing to track yet",
     "description": "Hours start when a family accepts your terms. Nothing is agreed until then.",
@@ -410,5 +410,47 @@
       }
     }
   },
-  "ledgerHint": "Tap a day to fix its times."
+  "ledgerHint": "Tap a day to fix its times.",
+  "rateRow": {
+    "label": "Rate",
+    "agreed": "Agreed",
+    "notAgreed": "Not agreed in Steadily",
+    "waitingForYou": "Waiting for you",
+    "waitingFor": "Waiting for {{name}}",
+    "changesOn": "Changes on {{date}}",
+    "setRate": "Set a rate",
+    "noRateNanny": "{{family}} hasn't set a rate yet",
+    "noRateParent": "No rate yet",
+    "couldntLoad": "Couldn't load the rate",
+    "retry": "Try again"
+  },
+  "statusCard": {
+    "daysWorked_one": "{{count}} day worked",
+    "daysWorked_other": "{{count}} days worked",
+    "atRate": "at {{rate}}",
+    "lastAdded": "Last hours added {{when}}"
+  },
+  "progress": {
+    "a11yLabel": "Where this week is",
+    "logged": "Logged",
+    "opened": "Opened",
+    "changed": "Changed",
+    "approve": "Approve",
+    "approved": "Approved",
+    "markedPaid": "Marked paid",
+    "stepDone": "{{step}}, done",
+    "stepCurrent": "{{step}}, next",
+    "stepTodo": "{{step}}, not yet",
+    "stepUnknown": "{{step}}, not known yet"
+  },
+  "footer": {
+    "ask": "Ask {{name}}",
+    "approveAmount": "Approve {{amount}}",
+    "setRateToApprove": "Set a rate to approve"
+  },
+  "dayRow": {
+    "break": "{{duration}} break",
+    "emptyRange": "{{from}}–{{to}}",
+    "noHours": "No hours"
+  }
 }
