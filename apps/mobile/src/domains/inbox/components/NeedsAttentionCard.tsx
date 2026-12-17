@@ -35,7 +35,9 @@ import { PersonAvatar } from '@/src/components/ui/person-avatar';
 import { Text } from '@/src/components/ui/text';
 import { Body, H3, MetadataLabel } from '@/src/components/ui/typography';
 import { useInboxItems } from '@/src/domains/inbox/hooks/useInboxItems';
+import { useInboxOnYouCount } from '@/src/domains/inbox/hooks/useInboxOnYouCount';
 import {
+  bucketOf,
   householdIdOf,
   personOf,
 } from '@/src/domains/inbox/utils/buildInboxItems';
@@ -67,14 +69,23 @@ export function NeedsAttentionCard() {
   // rung, and it is the ONE row here that waits on somebody else — headlining
   // it would put a card the viewer cannot resolve at the top of a list of
   // things he can.
+  // Only items that are ON HER (`bucketOf`) can headline — Waiting rows
+  // (cover_ask_sent, submitted_week_waiting, terms_proposal_sent,
+  // stale_submitted_week) never do. `emergency_contact_missing` is on_you
+  // but Today keeps its dedicated EmergencyContactPromptCard, so it is
+  // skipped for the HEADLINE only; the displayed count is the shared
+  // `useInboxOnYouCount` (== tab badge == Inbox "On you"), so it still
+  // reads as one of the "N more".
   const items = allItems.filter(
     item =>
+      bucketOf(item) === 'on_you' &&
       item.kind !== 'pending_pattern' &&
       item.kind !== 'terms_proposal' &&
-      item.kind !== 'terms_proposal_sent'
+      item.kind !== 'emergency_contact_missing'
   );
+  const onYouCount = useInboxOnYouCount();
 
-  if (isLoading || items.length === 0) {
+  if (isLoading || onYouCount === undefined || items.length === 0) {
     return null;
   }
 
@@ -88,7 +99,7 @@ export function NeedsAttentionCard() {
   // the switcher currently has active.
   const timeZone = timeZoneFor(householdIdOf(headline));
   const deadline = deadlineForItem(headline, t, timeZone, Date.now());
-  const moreCount = items.length - 1;
+  const moreCount = onYouCount - 1;
   const person = personOf(headline);
 
   return (
@@ -139,7 +150,7 @@ export function NeedsAttentionCard() {
             onPress={() => router.push('/inbox' as Href)}
           >
             <Text className="font-medium">
-              {t('needsAttentionCard.seeAll', { count: items.length })}
+              {t('needsAttentionCard.seeAll', { count: onYouCount })}
             </Text>
           </Button>
         ) : null}

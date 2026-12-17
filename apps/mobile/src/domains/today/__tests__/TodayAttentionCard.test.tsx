@@ -199,7 +199,7 @@ describe('TodayAttentionCard — approve week', () => {
     );
   });
 
-  it('keeps "See all" when more items wait, and the count excludes the filtered kinds', () => {
+  it('keeps "See all" when more items wait, and the count is the on-you count', () => {
     mockItems = () => ({
       items: [
         submittedWeek(),
@@ -214,7 +214,7 @@ describe('TodayAttentionCard — approve week', () => {
       String(tree.getByTestId('today-needs-attention-see-all').props.children)
     ).toBeTruthy();
     expect(
-      tree.getByText('inbox:needsAttentionCard.seeAll::{"count":2}')
+      tree.getByText('inbox:needsAttentionCard.seeAll::{"count":4}')
     ).toBeTruthy();
   });
 
@@ -317,5 +317,40 @@ describe('TodayAttentionCard — every other kind', () => {
     expect(
       render(<TodayAttentionCard />).getByTestId('needs-attention-stub')
     ).toBeTruthy();
+  });
+});
+
+describe('TodayAttentionCard — on-you bucket only', () => {
+  const WAITING = [
+    { kind: 'cover_ask_sent' },
+    { kind: 'stale_submitted_week' },
+    { kind: 'submitted_week_waiting' },
+  ];
+
+  it('never headlines a Waiting item and does not count it', () => {
+    mockItems = () => ({
+      items: [...WAITING, PENDING_SHIFT],
+      isLoading: false,
+    });
+    const tree = render(<TodayAttentionCard />);
+    expect(tree.getByTestId('today-pending-shift-accept')).toBeTruthy();
+    expect(tree.queryByTestId('today-needs-attention-see-all')).toBeNull();
+  });
+
+  it('count equals the on-you count and skips emergency_contact_missing as headline', () => {
+    mockItems = () => ({
+      items: [
+        ...WAITING,
+        { kind: 'emergency_contact_missing' },
+        submittedWeek(),
+        PENDING_SHIFT,
+      ],
+      isLoading: false,
+    });
+    const tree = render(<TodayAttentionCard />);
+    expect(tree.getByTestId('today-approve-week-hours')).toBeTruthy();
+    // on-you: emergency + week + shift = 3 total, "2 more".
+    expect(JSON.stringify(tree.toJSON())).toContain('\\"count\\":2}');
+    expect(JSON.stringify(tree.toJSON())).toContain('\\"count\\":3}');
   });
 });

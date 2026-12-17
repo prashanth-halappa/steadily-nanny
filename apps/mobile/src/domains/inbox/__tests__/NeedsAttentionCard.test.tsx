@@ -300,12 +300,12 @@ describe('NeedsAttentionCard', () => {
   // — same status/carer_id gate, same destination (buildInboxItems.ts:133).
   // It must not inflate the "N more" count even when it rides along with a
   // real item, or the two cards silently double-count the same thing.
-  it('does not count a pending pattern toward "more items" alongside a real item', () => {
+  it('counts a pending pattern in "more items": one on-you count everywhere (badge, Inbox)', () => {
     setItems([CHANGE_REQUEST, SECOND_CHANGE_REQUEST, PENDING_PATTERN]);
 
     const { getByText } = render(<NeedsAttentionCard />);
 
-    expect(getByText('needsAttentionCard.moreItems({"count":1})')).toBeTruthy();
+    expect(getByText('needsAttentionCard.moreItems({"count":2})')).toBeTruthy();
   });
 
   it('deep-links the primary CTA to the headline item, not always /inbox', () => {
@@ -341,17 +341,15 @@ describe('NeedsAttentionCard', () => {
   // Filtered out before headline selection ever runs — not special-cased
   // there — so a pattern riding with one real item never becomes the
   // headline, and never leaves a stray "more" line behind either.
-  it('excludes a pending pattern from consideration entirely: headline is the other item, no "more" line', () => {
+  it('never headlines a pending pattern; it counts as "1 more" (on-you count)', () => {
     setItems([PENDING_PATTERN, QUERIED_WEEK]);
 
-    const { getByText, getByTestId, queryByText } = render(
-      <NeedsAttentionCard />
-    );
+    const { getByText, getByTestId } = render(<NeedsAttentionCard />);
 
     expect(
       getByText('items.queriedWeek.title({"week":"28 Jul"})')
     ).toBeTruthy();
-    expect(queryByText(/moreItems/)).toBeNull();
+    expect(getByText('needsAttentionCard.moreItems({"count":1})')).toBeTruthy();
     fireEvent.press(getByTestId('today-needs-attention-cta'));
     // The Hours TAB can only show one household — the href carries the id
     // it has to switch to (WP-A2 HYBRID contract, §A).
@@ -375,15 +373,15 @@ describe('NeedsAttentionCard', () => {
   // §7.1 / B3: a live proposal owns Today's L1 on its own card, exactly as a
   // pending pattern owns PendingScheduleCard — so it is filtered here before
   // headline selection, and cannot double-count into "N more" either.
-  it('excludes a terms proposal entirely: headline is the other item, no "more" line', () => {
+  it('never headlines a terms proposal; it counts as "1 more" (on-you count)', () => {
     setItems([TERMS_PROPOSAL, QUERIED_WEEK]);
 
-    const { getByText, queryByText } = render(<NeedsAttentionCard />);
+    const { getByText } = render(<NeedsAttentionCard />);
 
     expect(
       getByText('items.queriedWeek.title({"week":"28 Jul"})')
     ).toBeTruthy();
-    expect(queryByText(/moreItems/)).toBeNull();
+    expect(getByText('needsAttentionCard.moreItems({"count":1})')).toBeTruthy();
   });
 
   it('renders nothing when the only item is a terms proposal — that is its own T1 card', () => {
@@ -398,7 +396,7 @@ describe('NeedsAttentionCard', () => {
   // has `TermsProposalCard`. Same treatment for the same reason: two cards
   // about one negotiation is the collision the pinned slot exists to end,
   // and this row must not inflate "N more" either.
-  it('excludes a sent-offer row entirely: headline is the other item, no "more" line', () => {
+  it('never headlines a sent-offer row; Waiting rows are not counted, no "more" line', () => {
     setItems([TERMS_PROPOSAL_SENT, QUERIED_WEEK]);
 
     const { getByText, queryByText } = render(<NeedsAttentionCard />);
@@ -451,5 +449,42 @@ describe('NeedsAttentionCard', () => {
       styleArray.some(s => s && typeof s === 'object' && 'backgroundColor' in s)
     ).toBe(false);
     expect(getByTestId('today-needs-attention-cta')).toBeTruthy();
+  });
+
+  describe('on-you bucket only', () => {
+    const COVER_ASK_SENT = { kind: 'cover_ask_sent' } as unknown as InboxItem;
+    const STALE_WEEK = { kind: 'stale_submitted_week' } as unknown as InboxItem;
+    const EMERGENCY = {
+      kind: 'emergency_contact_missing',
+    } as unknown as InboxItem;
+
+    it('never headlines a Waiting item', () => {
+      setItems([COVER_ASK_SENT, STALE_WEEK]);
+      const { queryByTestId } = render(<NeedsAttentionCard />);
+      expect(queryByTestId('today-needs-attention-card')).toBeNull();
+    });
+
+    it('count equals the on-you count: Waiting rows are not counted', () => {
+      setItems([
+        COVER_ASK_SENT,
+        CHANGE_REQUEST,
+        STALE_WEEK,
+        SECOND_CHANGE_REQUEST,
+      ]);
+      const { getByText } = render(<NeedsAttentionCard />);
+      expect(
+        getByText('needsAttentionCard.moreItems({"count":1})')
+      ).toBeTruthy();
+      expect(getByText('needsAttentionCard.seeAll({"count":2})')).toBeTruthy();
+    });
+
+    it('does not headline emergency_contact_missing but counts it', () => {
+      setItems([EMERGENCY, CHANGE_REQUEST]);
+      const { getByText, getByTestId } = render(<NeedsAttentionCard />);
+      expect(getByTestId('today-needs-attention-card')).toBeTruthy();
+      expect(
+        getByText('needsAttentionCard.moreItems({"count":1})')
+      ).toBeTruthy();
+    });
   });
 });

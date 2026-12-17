@@ -2,7 +2,7 @@
  * @module domains/today/components/TodayAttentionCard
  *
  * Direction C's "one action card". Picks the SAME headline
- * `NeedsAttentionCard` picks (same three kinds filtered out, same order) and
+ * `NeedsAttentionCard` picks (same kinds filtered out, same order) and
  * gives two kinds a C presentation:
  *
  * - `submitted_week` (parent): "Approve the week" with the hours, and the
@@ -14,8 +14,8 @@
  *   the shift.
  *
  * Every other kind renders the unchanged `NeedsAttentionCard`. The count
- * logic ("and N more", "See all") is the same filter as that card's; when
- * the Inbox's `useInboxOnYouCount` lands, both should read it.
+ * logic ("and N more", "See all") is the same filter as that card's; both read
+ * the Inbox's `useInboxOnYouCount`.
  *
  * Items span EVERY household (Pattern A), so zone, currency and family name
  * come from the item's own household, never `useActiveHousehold()`.
@@ -47,7 +47,10 @@ import {
   Small,
 } from '@/src/components/ui/typography';
 import { NeedsAttentionCard, useInboxItems } from '@/src/domains/inbox';
-import type { InboxItem } from '@/src/domains/inbox/utils/buildInboxItems';
+import {
+  bucketOf,
+  type InboxItem,
+} from '@/src/domains/inbox/utils/buildInboxItems';
 import {
   deadlineForItem,
   hrefForItem,
@@ -72,12 +75,14 @@ import { usePinnedTone } from './PinnedSlot';
 type SubmittedWeek = Extract<InboxItem, { kind: 'submitted_week' }>;
 type PendingShift = Extract<InboxItem, { kind: 'pending_shift' }>;
 
-/** The kinds `NeedsAttentionCard` leaves to their own cards — same list. */
+/** Kinds with their own Today card — same list as `NeedsAttentionCard`. */
 function isOwnCardKind(kind: InboxItem['kind']): boolean {
   return (
     kind === 'pending_pattern' ||
     kind === 'terms_proposal' ||
-    kind === 'terms_proposal_sent'
+    // Today keeps its dedicated EmergencyContactPromptCard: headline-excluded
+    // only; the count below is the shared on-you count, which includes it.
+    kind === 'emergency_contact_missing'
   );
 }
 
@@ -325,15 +330,20 @@ function PendingShiftCard({
 
 export function TodayAttentionCard() {
   const { items: allItems, isLoading } = useInboxItems();
-  const items = allItems.filter(item => !isOwnCardKind(item.kind));
-  const headline = isLoading ? undefined : items[0];
+  // Same definition as `useInboxOnYouCount` (== tab badge == Inbox "On you"),
+  // computed from the items already read here so this card never opens a
+  // second subscription. Waiting kinds never headline.
+  const onYou = allItems.filter(item => bucketOf(item) === 'on_you');
+  const onYouCount = isLoading ? undefined : onYou.length;
+  const items = onYou.filter(item => !isOwnCardKind(item.kind));
+  const headline = isLoading || onYouCount === undefined ? undefined : items[0];
   // Loading, empty, or any other kind: the unchanged card decides (it
   // renders nothing while loading or empty).
   if (headline?.kind === 'submitted_week') {
-    return <ApproveWeekCard item={headline} total={items.length} />;
+    return <ApproveWeekCard item={headline} total={onYouCount ?? 0} />;
   }
   if (headline?.kind === 'pending_shift') {
-    return <PendingShiftCard item={headline} total={items.length} />;
+    return <PendingShiftCard item={headline} total={onYouCount ?? 0} />;
   }
   return <NeedsAttentionCard />;
 }
