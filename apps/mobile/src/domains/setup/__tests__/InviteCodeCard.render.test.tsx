@@ -146,3 +146,19 @@ describe('InviteCodeCard — pay offer summary', () => {
     expect(queryByTestId('invite-offer-summary')).toBeNull();
   });
 });
+
+describe('InviteCodeCard — Revoke stays (Direction C: text link)', () => {
+  it('keeps invite-revoke-button when onRevoke is given', () => {
+    const onRevoke = mock();
+    const { getByTestId } = render(
+      <InviteCodeCard
+        invite={INVITE}
+        isError={false}
+        onRetry={() => {}}
+        onRevoke={onRevoke}
+      />
+    );
+    fireEvent.press(getByTestId('invite-revoke-button'));
+    expect(onRevoke).toHaveBeenCalledTimes(1);
+  });
+});

@@ -152,6 +152,13 @@ export function CodeEntryScreen({
   const { t } = useTranslation('auth');
   const { t: tHousehold } = useTranslation('household');
   const router = useRouter();
+  // Explicit keys (no template literal) so the locale-key check can see them.
+  const previewRoleLabel = (inviteRole: string) =>
+    inviteRole === 'nanny'
+      ? t('onboarding.code.previewRole.nanny')
+      : inviteRole === 'helper'
+        ? t('onboarding.code.previewRole.helper')
+        : t('onboarding.code.previewRole.parent');
   const role = useSetupProgressStore(s => s.role);
   const persistedPath = useSetupProgressStore(s => s.path);
   const persistedCurrentStep = useSetupProgressStore(s => s.currentStep);
@@ -638,6 +645,12 @@ export function CodeEntryScreen({
               <Body className="text-muted-foreground">
                 {t('onboarding.code.previewCarerBody')}
               </Body>
+              <Body
+                testID="code-preview-role"
+                className="text-muted-foreground"
+              >
+                {previewRoleLabel(invitePreview.role)}
+              </Body>
             </Card>
           ) : null
         ) : invitePreview.household_name.trim() ? (
@@ -653,6 +666,9 @@ export function CodeEntryScreen({
                 {invitePreview.children_first_names.join(', ')}
               </Body>
             ) : null}
+            <Body testID="code-preview-role" className="text-muted-foreground">
+              {previewRoleLabel(invitePreview.role)}
+            </Body>
           </Card>
         ) : null
       ) : null}
