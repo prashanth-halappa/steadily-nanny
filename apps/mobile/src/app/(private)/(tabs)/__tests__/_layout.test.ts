@@ -58,4 +58,19 @@ describe('TabsLayout', () => {
     expect(layoutSource).toContain("t('tabs.hours')");
     expect(layoutSource).toContain("t('tabs.inbox')");
   });
+
+  it('names the tabs Inbox and Hours & pay (Direction C), in en and es', async () => {
+    const tabs = async (lang: 'en' | 'es') =>
+      (
+        (await Bun.file(
+          join(__dirname, `../../../../i18n/locales/${lang}/common.json`)
+        ).json()) as { tabs: Record<string, string> }
+      ).tabs;
+    const en = await tabs('en');
+    const es = await tabs('es');
+    expect(en.inbox).toBe('Inbox');
+    expect(en.hours).toBe('Hours & pay');
+    expect(es.inbox).toBe('Bandeja de entrada');
+    expect(es.hours).toBe('Horas y pago');
+  });
 });

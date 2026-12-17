@@ -23,8 +23,8 @@
   "tabs": {
     "today": "Today",
     "schedule": "Schedule",
-    "hours": "Hours",
-    "inbox": "Between us",
+    "hours": "Hours & pay",
+    "inbox": "Inbox",
     "settings": "Settings"
   },
   "timeRange": {

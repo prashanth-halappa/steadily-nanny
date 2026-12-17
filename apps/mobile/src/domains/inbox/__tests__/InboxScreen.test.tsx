@@ -145,7 +145,11 @@ function leadingTestId(node: {
 async function inboxLocale(language: 'en' | 'es') {
   return Bun.file(
     join(__dirname, `../../../i18n/locales/${language}/inbox.json`)
-  ).json() as Promise<{ emptyTitle: string; emptyBody: string }>;
+  ).json() as Promise<{
+    screenTitle: string;
+    emptyTitle: string;
+    emptyBody: string;
+  }>;
 }
 
 describe('InboxScreen', () => {
@@ -511,6 +515,8 @@ describe('InboxScreen', () => {
     const en = await inboxLocale('en');
     const es = await inboxLocale('es');
 
+    expect(en.screenTitle).toBe('Inbox');
+    expect(es.screenTitle).toBe('Bandeja de entrada');
     expect(en.emptyTitle).toBe("You're all caught up");
     expect(en.emptyBody).toBe(EN_EMPTY_BODY);
     expect(en.emptyBody).not.toContain('!');
