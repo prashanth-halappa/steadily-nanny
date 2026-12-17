@@ -435,6 +435,38 @@ item concerns, soonest first):
 `pending_pattern` keeps its exclusion at `NeedsAttentionCard.tsx:61` and is not
 in this list.
 
+#### 2.2a Direction C — buckets, one count (supersedes the "waits on somebody else ranks last" framing above)
+
+The Inbox splits the same list three ways with `bucketOf(item)`
+(`src/domains/inbox/utils/buildInboxItems.ts`). Rank still orders rows
+**inside** a bucket.
+
+| Bucket | Segment / heading | Kinds |
+|---|---|---|
+| `on_you` | "On you · N" / lead "N things waiting on you." | `pending_shift`, `change_request`, `carer_time_off`, `queried_week`, `terms_proposal`, `terms_proposal_declined`, `pending_pattern`, `submitted_week`, `reimbursement_owed`, `terms_ack`, `cross_family_clash` (advisory, about her own shift), `emergency_contact_missing` |
+| `on_them` | "On {name} · N" / "Waiting on {name}" — the one carer everything waits on; "the family" when it all waits on the family; "others" otherwise (D16) | `terms_proposal_sent`, **`cover_ask_sent`** (parent: an ask the family sent, carer not answered yet — rank 10), **`submitted_week_waiting`** (nanny: her own submitted week, ≤14 days — rank 7), `stale_submitted_week` (moved here from On you: it waits on the family) |
+| `done` | "Done" / "Recently done" | client-only v1 (D17, `buildDoneItems`): `approved_week` (approved in the last 14 days) and `terms_agreed` (accepted in the last 14 days). No activity API yet, so confirmed shifts are not listed |
+
+**One count (D6).** The tab badge, the Inbox "On you" segment and Today's
+`NeedsAttentionCard` count all read `useInboxOnYouCount()` — `on_you` items
+only, `undefined` while loading or errored. `pending_pattern` and
+`terms_proposal` are counted even though Today renders them through their own
+cards.
+
+**New-kind gates.** `cover_ask_sent`: parent/owner only, a `pending` shift with
+a carer assigned that has not started (a shift with no carer is "not booked",
+owned by need coverage). `submitted_week_waiting`: `carer_id === me`; exactly
+one of it or `stale_submitted_week` per week. `emergency_contact_missing`
+(D18): Today's `EmergencyContactPromptCard` predicate per household — the
+viewer's OWN role there is owner/parent and active, household `live`, an
+active nanny/helper, no saved contact, not dismissed (the same
+`emergencyContact:{id}` dismissal key, so "Not now" on Today clears both), never
+for a past member. Its pill is "Add" and opens `EmergencyContactSheet` in place;
+the label never says "emergency" (`02-VOICE.md`). Done (D-21): a parent sees her
+household's weeks and terms; a nanny or helper only her own; a helper has no
+terms. Pinned by `InboxSegments.LEAKCANARY.test.ts` and Maestro 36's segment
+taps.
+
 ### 2.3 Nanny — the four states she does not have today
 
 **(a) Cover-ask awaiting you.** Gap B1: today the push is the only signal.
@@ -686,9 +718,10 @@ Rules for this card:
   is `queried` (both sides), and on a `submitted` week for the nanny (§3.1). On
   an `approved` week the thread renders read-only with no input: history, not a
   chat. If the parent reopens the week, the composer comes back with it.
-- **Never a badge, never an unread dot.** `00-FOUNDATIONS.md` §8.5 puts no badge
-  on any tab — not even the Inbox tab, whose count lives in its own lead line —
-  and this is not the place to introduce one.
+- **Never a badge, never an unread dot.** The only badge in the app is the
+  Inbox tab's "On you" count (`00-FOUNDATIONS.md` §8.5, Direction C) — and a
+  queried week is already counted there through `queried_week`. The thread
+  itself adds no badge or dot of its own.
 - **The disputed day stays editable while the week is `queried` (D16).** This is
   the mechanism by which a query actually resolves: the parent asks about
   Thursday, the nanny fixes Thursday, the roll-up returns the week to

@@ -79,7 +79,33 @@ export function hrefForItem(item: InboxItem): Href {
     // so they must land on the same screen.
     case 'carer_time_off':
       return '/(private)/settings/household-time-off' as Href;
+    // Direction C — the parent's own ask opens the same shift detail the
+    // carer's `pending_shift` row does.
+    case 'cover_ask_sent':
+      return (shiftDetailHref({
+        shiftId: item.id,
+        householdId: item.householdId,
+      }) ?? '/(private)/(tabs)/schedule') as Href;
+    case 'submitted_week_waiting':
+    case 'approved_week':
+      return `/(private)/(tabs)/hours?weekStart=${item.weekStart}&householdId=${item.householdId}` as Href;
+    case 'terms_agreed':
+      return `/(private)/pay/proposal/${item.id}` as Href;
+    // The Inbox opens `EmergencyContactSheet` in place for this row (it has
+    // no screen of its own); a caller that can only navigate lands on Today,
+    // where the same prompt card lives.
+    case 'emergency_contact_missing':
+      return '/(private)/(tabs)/home' as Href;
   }
+}
+
+/** A week's gross, through the one money formatter (docs/11-MONEY.md). */
+function amountOf(item: {
+  earnings?: { grossMinor: number; currency: string };
+}): string | null {
+  return item.earnings
+    ? formatMoney(item.earnings.grossMinor, item.earnings.currency)
+    : null;
 }
 
 /**
@@ -221,6 +247,29 @@ export function titleForItem(
         ? t('items.carerTimeOff.titleSick', { name, dates })
         : t('items.carerTimeOff.title', { name, dates });
     }
+    case 'cover_ask_sent':
+      return t('items.coverAskSent.title', {
+        name: item.carerDisplayName ?? t('items.coverAskSent.carerFallback'),
+        date: formatDisplayDate(item.localDate),
+        start: formatClockTime(item.startsAt, timeZone),
+        end: formatClockTime(item.endsAt, timeZone),
+      });
+    case 'submitted_week_waiting':
+      return t('items.submittedWeekWaiting.title', {
+        week: formatDisplayDate(item.weekStart),
+      });
+    // Never "emergency" in a label (02-VOICE.md, EmergencyContactPromptCard).
+    case 'emergency_contact_missing':
+      return t('items.emergencyContactMissing.title', {
+        name: item.carerDisplayName || t('items.coverAskSent.carerFallback'),
+      });
+    case 'approved_week':
+      return t('items.approvedWeek.title', {
+        week: formatDisplayDate(item.weekStart),
+      });
+    case 'terms_agreed':
+      // No viewer-side wording: the Done list reads the same to either side.
+      return t('items.termsAgreed.title');
   }
 }
 
@@ -247,19 +296,84 @@ export function subtitleForItem(
         : t('items.queriedWeek.subtitle', {
             household: item.householdName ?? t('common:theFamily'),
           });
-    case 'submitted_week':
-      return item.carerDisplayName
-        ? t('items.submittedWeek.subtitle', {
-            carer: item.carerDisplayName,
-            hours: formatDuration(item.totalMinutes),
-          })
-        : t('items.submittedWeek.subtitleFallback', {
-            hours: formatDuration(item.totalMinutes),
-          });
-    case 'stale_submitted_week':
-      return t('items.staleSubmittedWeek.subtitle', {
-        hours: formatDuration(item.totalMinutes),
+    // Direction C — the £ joins the hours only when the list carried a
+    // figure; a missing one is no amount at all, never a zero.
+    case 'submitted_week': {
+      const hours = formatDuration(item.totalMinutes);
+      const amount = amountOf(item);
+      if (item.carerDisplayName) {
+        return amount
+          ? t('items.submittedWeek.subtitleWithAmount', {
+              carer: item.carerDisplayName,
+              hours,
+              amount,
+            })
+          : t('items.submittedWeek.subtitle', {
+              carer: item.carerDisplayName,
+              hours,
+            });
+      }
+      return amount
+        ? t('items.submittedWeek.subtitleFallbackWithAmount', { hours, amount })
+        : t('items.submittedWeek.subtitleFallback', { hours });
+    }
+    case 'stale_submitted_week': {
+      const hours = formatDuration(item.totalMinutes);
+      const amount = amountOf(item);
+      return amount
+        ? t('items.staleSubmittedWeek.subtitleWithAmount', { hours, amount })
+        : t('items.staleSubmittedWeek.subtitle', { hours });
+    }
+    case 'submitted_week_waiting': {
+      if (item.totalMinutes == null) {
+        return t('items.submittedWeekWaiting.subtitleNoHours');
+      }
+      const hours = formatDuration(item.totalMinutes);
+      const amount = amountOf(item);
+      return amount
+        ? t('items.submittedWeekWaiting.subtitleWithAmount', { hours, amount })
+        : t('items.submittedWeekWaiting.subtitle', { hours });
+    }
+    case 'approved_week': {
+      const hours = formatDuration(item.totalMinutes);
+      const date = proposedOn(item.approvedAt, timeZone);
+      const amount = amountOf(item);
+      return amount
+        ? t('items.approvedWeek.subtitleWithAmount', { hours, amount, date })
+        : t('items.approvedWeek.subtitle', { hours, date });
+    }
+    case 'terms_agreed':
+      return t('items.termsAgreed.subtitle', {
+        carer: item.carerDisplayName,
+        date: proposedOn(item.agreedAt, timeZone),
       });
+    case 'emergency_contact_missing':
+      return t('items.emergencyContactMissing.subtitle', {
+        household: item.householdName ?? t('common:theFamily'),
+      });
+    // Same deadline wording as the carer's `pending_shift` row — one
+    // deadline, both sides (D-47).
+    case 'cover_ask_sent': {
+      const askedDate = proposedOn(item.createdAt, timeZone);
+      if (!item.coverAskExpiresAt) {
+        return t('items.coverAskSent.subtitleNoDeadline', { askedDate });
+      }
+      const deadlineDate = formatDisplayDate(
+        localDateInZone(timeZone, new Date(item.coverAskExpiresAt))
+      );
+      const deadlineTime = formatClockTime(item.coverAskExpiresAt, timeZone);
+      return Date.parse(item.coverAskExpiresAt) < nowMs
+        ? t('items.coverAskSent.subtitleExpired', {
+            askedDate,
+            deadlineDate,
+            deadlineTime,
+          })
+        : t('items.coverAskSent.subtitle', {
+            askedDate,
+            deadlineDate,
+            deadlineTime,
+          });
+    }
     // "Asked 24 Aug · Answer by 27 Aug, 6:00 PM" — never invents a deadline
     // for a legacy/pre-088 row with no `cover_ask_expires_at` stamped.
     // Past the stamp, swap to subtitleExpired so a nanny does not read a
@@ -401,6 +515,43 @@ export function ctaForItem(item: InboxItem, t: InboxItemT): string {
       return t('items.crossFamilyClash.cta');
     case 'carer_time_off':
       return t('items.carerTimeOff.cta');
+    case 'cover_ask_sent':
+      return t('items.coverAskSent.cta');
+    case 'submitted_week_waiting':
+      return t('items.submittedWeekWaiting.cta');
+    case 'emergency_contact_missing':
+      return t('items.emergencyContactMissing.cta');
+    case 'approved_week':
+      return t('items.approvedWeek.cta');
+    case 'terms_agreed':
+      return t('items.termsAgreed.cta');
+  }
+}
+
+/**
+ * Direction C's trailing pill on every Inbox row — a short verb, firing the
+ * SAME press as the row. Money is "Review", never a one-tap "Approve"
+ * (Main.dc: review beats one-tap approve for a week's pay).
+ */
+export function actionLabelForItem(item: InboxItem, t: InboxItemT): string {
+  switch (item.kind) {
+    case 'change_request':
+    case 'submitted_week':
+    case 'terms_proposal':
+      return t('actions.review');
+    case 'pending_pattern':
+      return t('actions.respond');
+    case 'queried_week':
+      return t('actions.reply');
+    case 'emergency_contact_missing':
+      return t('actions.add');
+    case 'terms_proposal_sent':
+    case 'terms_proposal_declined':
+    case 'approved_week':
+    case 'terms_agreed':
+      return t('actions.view');
+    default:
+      return t('actions.open');
   }
 }
 

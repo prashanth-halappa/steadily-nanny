@@ -41,12 +41,15 @@
       "title": "Semana del {{week}} enviada — revisar y aprobar",
       "subtitle": "{{hours}} · Enviada por {{carer}}.",
       "subtitleFallback": "{{hours}} · Toca para revisar las horas de esta semana.",
-      "cta": "Aprobar semana"
+      "cta": "Aprobar semana",
+      "subtitleWithAmount": "{{hours}} · {{amount}} · Enviada por {{carer}}.",
+      "subtitleFallbackWithAmount": "{{hours}} · {{amount}} · Toca para revisar las horas de esta semana."
     },
     "staleSubmittedWeek": {
       "title": "Semana del {{week}} — enviada hace {{days}} días, sin aprobar",
       "subtitle": "{{hours}} · Con la familia",
-      "cta": "Abrir la semana"
+      "cta": "Abrir la semana",
+      "subtitleWithAmount": "{{hours}} · {{amount}} · Con la familia"
     },
     "pendingShift": {
       "title": "¿Puedes cubrir el {{date}}, {{start}} – {{end}}?",
@@ -104,6 +107,37 @@
       "subtitle": "Lo que ya esté reservado en esas fechas sigue apareciendo como cubierto.",
       "carerFallback": "Tu niñera",
       "cta": "Abrir Tiempo libre"
+    },
+    "coverAskSent": {
+      "title": "Pediste a {{name}} cubrir el {{date}}, {{start}} – {{end}}",
+      "subtitle": "Solicitado el {{askedDate}} · Responde antes del {{deadlineDate}}, {{deadlineTime}}",
+      "subtitleNoDeadline": "Solicitado el {{askedDate}}",
+      "subtitleExpired": "Solicitado el {{askedDate}} · Venció el {{deadlineDate}}, {{deadlineTime}}",
+      "carerFallback": "Tu niñera",
+      "cta": "Abrir el turno"
+    },
+    "submittedWeekWaiting": {
+      "title": "Semana del {{week}} enviada a la familia",
+      "subtitle": "{{hours}} · Pendiente de aprobación",
+      "subtitleWithAmount": "{{hours}} · {{amount}} · Pendiente de aprobación",
+      "subtitleNoHours": "Pendiente de aprobación",
+      "cta": "Abrir la semana"
+    },
+    "emergencyContactMissing": {
+      "title": "¿A quién debe llamar {{name}} si no te localiza?",
+      "subtitle": "Un número más para {{household}}: tu pareja, un abuelo, un vecino.",
+      "cta": "Añadir su número"
+    },
+    "approvedWeek": {
+      "title": "Semana del {{week}} aprobada",
+      "subtitle": "{{hours}} · Aprobada el {{date}}",
+      "subtitleWithAmount": "{{hours}} · {{amount}} · Aprobada el {{date}}",
+      "cta": "Abrir la semana"
+    },
+    "termsAgreed": {
+      "title": "Condiciones de pago acordadas",
+      "subtitle": "{{carer}} · Acordadas el {{date}}",
+      "cta": "Ver las condiciones"
     }
   },
   "pendingOfferCard": {
@@ -140,6 +174,35 @@
     "terms_ack": "Condiciones",
     "reimbursement_owed": "Reembolso",
     "cross_family_clash": "Turno superpuesto",
-    "carer_time_off": "Tiempo libre"
-  }
+    "carer_time_off": "Tiempo libre",
+    "cover_ask_sent": "Petición de cobertura",
+    "submitted_week_waiting": "Semana enviada",
+    "emergency_contact_missing": "Contactos",
+    "approved_week": "Semana aprobada",
+    "terms_agreed": "Condiciones"
+  },
+  "actions": {
+    "review": "Revisar",
+    "respond": "Responder",
+    "reply": "Contestar",
+    "open": "Abrir",
+    "view": "Ver",
+    "add": "Añadir"
+  },
+  "segments": {
+    "onYou": "Tú",
+    "onThem": "{{name}}",
+    "onFamily": "La familia",
+    "onOthers": "Otros",
+    "done": "Hecho",
+    "withCount": "{{label}} · {{count}}"
+  },
+  "sections": {
+    "onThem": "Esperando a {{name}}",
+    "onFamily": "Esperando a la familia",
+    "onOthers": "Esperando a otros",
+    "done": "Hecho recientemente"
+  },
+  "emptyOnThem": "Nada está esperando a nadie más.",
+  "emptyDone": "Nada aprobado ni acordado en las últimas dos semanas."
 }

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, type PressableProps } from 'react-native';
 import { useThemeColors } from '@/lib/design-tokens';
 import { useElevation } from '@/lib/design-tokens/elevation';
+import { useInboxOnYouCount } from '@/src/domains/inbox';
 
 /**
  * Main tab bar — Today / Schedule / Hours / Inbox for every role, all
@@ -11,9 +12,9 @@ import { useElevation } from '@/lib/design-tokens/elevation';
  * NOT a tab: it is pushed from the `header-settings` icon every root screen
  * carries (`components/ui/settings-header-button.tsx`), because it is
  * visited monthly while the shared record between a family and its carer is
- * visited daily. No badge dot on any tab — the count lives in the Inbox
- * screen's own lead line, where it says what it is
- * (docs/design/00-FOUNDATIONS.md §8.5). What each
+ * visited daily. One badge, on Inbox only: the "On you" count — the same
+ * number as the Inbox's On you segment and Today's card — hidden while
+ * loading, on error and at 0 (docs/design/00-FOUNDATIONS.md §8.5). What each
  * role sees ON the Schedule tab is forked in `schedule.tsx`: nanny gets this
  * week's shifts; parent/helper get the household's schedule-pattern state;
  * while role is still resolving, `schedule.tsx` shows a loading, error (with
@@ -38,6 +39,9 @@ export default function TabsLayout() {
   const colors = useThemeColors();
   const elevation = useElevation();
   const { t } = useTranslation('common');
+  // The inbox fan-in is already mounted by Today's card; shared query keys
+  // dedupe it, so the shell adds no requests of its own.
+  const onYouCount = useInboxOnYouCount();
 
   // §S6 item 4 / D-36: a draft household no longer redirects out of this
   // shell (that used to strand a nanny who ALSO works for a live family —
@@ -121,6 +125,13 @@ export default function TabsLayout() {
             />
           ),
           tabBarButton: tabBarButtonWithTestID('tab-inbox'),
+          tabBarBadge: onYouCount ? onYouCount : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: colors.destructive,
+            color: colors.destructiveForeground,
+            fontSize: 11,
+            fontWeight: '700',
+          },
         }}
       />
     </Tabs>

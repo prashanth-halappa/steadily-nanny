@@ -22,6 +22,7 @@ beforeAll(async () => {
     titleForItem: (_item: InboxItem, _t: unknown, tz: string) => `title:${tz}`,
     subtitleForItem: (_item: InboxItem, _t: unknown, tz: string) =>
       `subtitle:${tz}`,
+    actionLabelForItem: (item: InboxItem) => `action:${item.kind}`,
   }));
 
   InboxRow = (await import('../InboxRow')).InboxRow;
@@ -89,5 +90,22 @@ describe('InboxRow', () => {
     const { queryByTestId } = renderRow();
 
     expect(queryByTestId('inbox-item-avatar-pattern-1')).toBeNull();
+  });
+
+  // Direction C — every row carries a trailing pill that does exactly what
+  // the row does; the whole-row press stays (a11y + Maestro tapOn).
+  it('carries an action pill that fires the same onPress as the row', () => {
+    const onPress = mock();
+    const { getByTestId, getByText } = renderRow({ onPress });
+
+    const pill = getByTestId('inbox-item-action-pending_pattern-pattern-1');
+    expect(getByText('action:pending_pattern')).toBeTruthy();
+    fireEvent.press(pill);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('leads a row with a kind icon chip when nobody is attached', () => {
+    const { getByTestId } = renderRow();
+    expect(getByTestId('inbox-item-icon-pattern-1')).toBeTruthy();
   });
 });

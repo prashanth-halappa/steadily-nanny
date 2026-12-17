@@ -18,6 +18,20 @@ let mockUseInboxItems: ReturnType<typeof mock>;
 let mockPush: ReturnType<typeof mock>;
 let mockRefetch: ReturnType<typeof mock>;
 let mockUseIsOnboarded: ReturnType<typeof mock>;
+let mockUseActiveHousehold: ReturnType<typeof mock>;
+
+const TWO_HOUSEHOLDS = {
+  household: { id: 'hh-1', name: 'Household One', timezone: 'UTC' },
+  householdId: 'hh-1',
+  households: [
+    { id: 'hh-1', name: 'Household One', timezone: 'UTC' },
+    { id: 'hh-2', name: 'Household Two', timezone: 'America/New_York' },
+  ],
+  pastHouseholds: [],
+  setActiveHouseholdId: mock(),
+  isLoading: false,
+  isError: false,
+};
 
 beforeAll(async () => {
   mockRefetch = mock(() => Promise.resolve());
@@ -59,20 +73,32 @@ beforeAll(async () => {
   mock.module('@/src/hooks/queries/useIsOnboarded', () => ({
     useIsOnboarded: mockUseIsOnboarded,
   }));
+  mockUseActiveHousehold = mock(() => TWO_HOUSEHOLDS);
   mock.module('@/src/hooks/queries/useActiveHousehold', () => ({
-    useActiveHousehold: () => ({
-      household: { id: 'hh-1', name: 'Household One', timezone: 'UTC' },
-      householdId: 'hh-1',
-      households: [
-        { id: 'hh-1', name: 'Household One', timezone: 'UTC' },
-        { id: 'hh-2', name: 'Household Two', timezone: 'America/New_York' },
-      ],
-      pastHouseholds: [],
-      setActiveHouseholdId: mock(),
-      isLoading: false,
-      isError: false,
-    }),
+    useActiveHousehold: mockUseActiveHousehold,
   }));
+  // The real sheet writes through react-query; this file renders without a
+  // provider. A stand-in that shows whether it was opened, and for whom.
+  mock.module(
+    '@/src/domains/household/components/EmergencyContactSheet',
+    () => {
+      const React = require('react');
+      const { Text } = require('react-native');
+      return {
+        EmergencyContactSheet: (props: {
+          visible: boolean;
+          householdId: string;
+        }) =>
+          props.visible
+            ? React.createElement(
+                Text,
+                { testID: 'emergency-contact-sheet' },
+                props.householdId
+              )
+            : null,
+      };
+    }
+  );
   mock.module('@/src/components/custom/ErrorState', () => {
     const React = require('react');
     const { Pressable, Text } = require('react-native');
@@ -109,6 +135,7 @@ beforeEach(() => {
     status: 'onboarded',
     isPastMember: false,
   }));
+  mockUseActiveHousehold.mockImplementation(() => TWO_HOUSEHOLDS);
 });
 
 /** Walk children in tree order; skip the node's own testID. */
@@ -529,5 +556,164 @@ describe('InboxScreen', () => {
     // Must not keep the old jargon framing.
     expect(es.emptyBody.toLowerCase()).not.toContain('patrones');
     expect(es.emptyBody.toLowerCase()).not.toContain('consultadas');
+  });
+});
+
+// Direction C — On you / Waiting on someone / Done.
+describe('InboxScreen — Direction C segments', () => {
+  const onYou: InboxItem = {
+    kind: 'submitted_week',
+    id: 'ts-2',
+    householdId: 'hh-1',
+    weekStart: '2026-08-04',
+    carerDisplayName: 'Andrea',
+    totalMinutes: 2310,
+  };
+  const onThem: InboxItem = {
+    kind: 'cover_ask_sent',
+    id: 'shift-9',
+    householdId: 'hh-2',
+    carerId: 'c-1',
+    carerDisplayName: 'Andrea',
+    localDate: '2026-08-28',
+    startsAt: '2026-08-28T17:00:00.000Z',
+    endsAt: '2026-08-28T20:00:00.000Z',
+    createdAt: '2026-08-25T09:00:00.000Z',
+    coverAskExpiresAt: null,
+  };
+  const done: InboxItem = {
+    kind: 'approved_week',
+    id: 'ts-old',
+    householdId: 'hh-1',
+    weekStart: '2026-07-28',
+    approvedAt: '2026-08-05T09:00:00.000Z',
+    totalMinutes: 600,
+    carerDisplayName: 'Andrea',
+  };
+  const emergency: InboxItem = {
+    kind: 'emergency_contact_missing',
+    id: 'hh-1',
+    householdId: 'hh-1',
+    householdName: 'Household One',
+    carerDisplayName: 'Andrea',
+  };
+
+  function withItems(items: InboxItem[], doneItems: InboxItem[] = []) {
+    mockUseInboxItems.mockImplementation(() => ({
+      isLoading: false,
+      isError: false,
+      refetch: mockRefetch,
+      items,
+      doneItems,
+    }));
+  }
+
+  it('defaults to On you and shows only what waits on the reader', () => {
+    withItems([onYou, onThem], [done]);
+    const { getByTestId, queryByTestId } = render(<InboxScreen />);
+
+    expect(
+      getByTestId('inbox-segment-on-you').props.accessibilityState
+    ).toEqual({ selected: true });
+    expect(getByTestId('inbox-item-submitted_week-ts-2')).toBeTruthy();
+    expect(queryByTestId('inbox-item-cover_ask_sent-shift-9')).toBeNull();
+    expect(queryByTestId('inbox-item-approved_week-ts-old')).toBeNull();
+    expect(getByTestId('inbox-lead')).toBeTruthy();
+  });
+
+  it('switches to the waiting and done segments', () => {
+    withItems([onYou, onThem], [done]);
+    const { getByTestId, queryByTestId } = render(<InboxScreen />);
+
+    fireEvent.press(getByTestId('inbox-segment-on-them'));
+    expect(getByTestId('inbox-item-cover_ask_sent-shift-9')).toBeTruthy();
+    expect(queryByTestId('inbox-item-submitted_week-ts-2')).toBeNull();
+    expect(getByTestId('inbox-section-on-them')).toBeTruthy();
+
+    fireEvent.press(getByTestId('inbox-segment-done'));
+    expect(getByTestId('inbox-item-approved_week-ts-old')).toBeTruthy();
+    expect(getByTestId('inbox-section-done')).toBeTruthy();
+  });
+
+  it('names the one person everything waiting is waiting on', () => {
+    withItems([onThem]);
+    const { getByText } = render(<InboxScreen />);
+    expect(
+      getByText(/segments\.withCount.*segments\.onThem.*Andrea/)
+    ).toBeTruthy();
+  });
+
+  it('shows the per-segment empty copy, and the caught-up state on On you', () => {
+    withItems([onThem]);
+    const { getByTestId } = render(<InboxScreen />);
+    expect(getByTestId('inbox-empty')).toBeTruthy();
+    fireEvent.press(getByTestId('inbox-segment-done'));
+    expect(getByTestId('inbox-empty-done')).toBeTruthy();
+  });
+
+  it('never hides the error state behind a segment', () => {
+    mockUseInboxItems.mockImplementation(() => ({
+      items: [],
+      doneItems: [],
+      isLoading: false,
+      isError: true,
+      refetch: mockRefetch,
+    }));
+    const { getByTestId, queryByTestId } = render(<InboxScreen />);
+    expect(getByTestId('inbox-error')).toBeTruthy();
+    expect(queryByTestId('inbox-segment-on-you')).toBeNull();
+  });
+
+  it('never hides the past-member state behind a segment', () => {
+    mockUseIsOnboarded.mockImplementation(() => ({
+      role: 'nanny',
+      status: 'onboarded',
+      isPastMember: true,
+    }));
+    withItems([]);
+    const { getByTestId, queryByTestId } = render(<InboxScreen />);
+    expect(getByTestId('inbox-past-member')).toBeTruthy();
+    expect(queryByTestId('inbox-segment-on-you')).toBeNull();
+  });
+
+  it('groups rows under family headings for a viewer in more than one household', () => {
+    withItems([onYou, { ...onYou, id: 'ts-3', householdId: 'hh-2' }]);
+    const { getByTestId, getAllByTestId } = render(<InboxScreen />);
+    expect(getByTestId('inbox-family-hh-1')).toBeTruthy();
+    expect(getByTestId('inbox-family-hh-2')).toBeTruthy();
+    // The household overline stays on the row too.
+    expect(
+      getAllByTestId('inbox-item-kind-submitted_week')[0]?.props.children
+    ).toContain('Household');
+  });
+
+  it('names the household in the header for a single-household viewer, with no family headings', () => {
+    mockUseActiveHousehold.mockImplementation(() => ({
+      ...TWO_HOUSEHOLDS,
+      households: [TWO_HOUSEHOLDS.households[0]],
+    }));
+    withItems([onYou]);
+    const { getByText, queryByTestId } = render(<InboxScreen />);
+    expect(getByText('Household One')).toBeTruthy();
+    expect(queryByTestId('inbox-family-hh-1')).toBeNull();
+  });
+
+  it('the action pill navigates exactly where the row does', () => {
+    withItems([onYou]);
+    const { getByTestId } = render(<InboxScreen />);
+    fireEvent.press(getByTestId('inbox-item-action-submitted_week-ts-2'));
+    fireEvent.press(getByTestId('inbox-item-submitted_week-ts-2'));
+    expect(mockPush).toHaveBeenCalledTimes(2);
+    expect(mockPush.mock.calls[0]).toEqual(mockPush.mock.calls[1]);
+  });
+
+  it('opens the second-number sheet in place for the missing-number row', () => {
+    withItems([emergency]);
+    const { getByTestId } = render(<InboxScreen />);
+    fireEvent.press(
+      getByTestId('inbox-item-action-emergency_contact_missing-hh-1')
+    );
+    expect(getByTestId('emergency-contact-sheet').props.children).toBe('hh-1');
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

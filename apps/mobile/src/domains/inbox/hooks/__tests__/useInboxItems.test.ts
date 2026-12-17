@@ -48,6 +48,8 @@ const listUnsettledReimbursements = mock(() =>
   Promise.resolve([] as unknown[])
 );
 const listTimeOff = mock(() => Promise.resolve([] as unknown[]));
+// Direction C — the parent's cover-ask fan-in (`cover_ask_sent`).
+const rangeShifts = mock(() => Promise.resolve([] as unknown[]));
 const getCurrentArrangement = mock(() => Promise.resolve(null as unknown));
 const getArrangementHistory = mock(() => Promise.resolve([] as unknown[]));
 const listArrangementAcks = mock(() => Promise.resolve([] as unknown[]));
@@ -124,6 +126,9 @@ beforeAll(async () => {
   mock.module('@/src/api/endpoints/timeOff', () => ({
     timeOffApi: { listForHousehold: listTimeOff },
   }));
+  mock.module('@/src/api/endpoints/shifts', () => ({
+    shiftApi: { range: rangeShifts },
+  }));
 
   useInboxItems = (await import('../useInboxItems')).useInboxItems;
   useAuthStore = (await import('@/src/store/auth')).useAuthStore;
@@ -138,6 +143,8 @@ beforeEach(() => {
   listProposals.mockReset();
   listUnsettledReimbursements.mockReset();
   listTimeOff.mockReset();
+  rangeShifts.mockReset();
+  rangeShifts.mockResolvedValue([]);
   getCurrentArrangement.mockReset();
   getArrangementHistory.mockReset();
   listArrangementAcks.mockReset();
@@ -586,5 +593,121 @@ describe('useInboxItems — change_request requester name (WP-H)', () => {
       requesterName: 'Dana Lee',
     });
     expect(listMembers).toHaveBeenCalled();
+  });
+});
+
+// Direction C — On them / Done / the missing-number row.
+describe('useInboxItems — Direction C sources', () => {
+  const FUTURE = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  const FUTURE_END = new Date(
+    Date.now() + 3 * 86_400_000 + 3_600_000
+  ).toISOString();
+
+  it("gives a parent the household's outstanding cover ask (cover_ask_sent)", async () => {
+    listMembers.mockResolvedValue([
+      {
+        user_id: CARER,
+        role: 'nanny',
+        status: 'active',
+        display_name_override: null,
+        profile_name: 'Andrea',
+      },
+    ]);
+    rangeShifts.mockResolvedValue([
+      {
+        id: 'shift-ask',
+        household_id: HOUSEHOLD.id,
+        carer_id: CARER,
+        status: 'pending',
+        local_date: FUTURE.slice(0, 10),
+        starts_at: FUTURE,
+        ends_at: FUTURE_END,
+        created_at: new Date().toISOString(),
+        cover_ask_expires_at: null,
+      },
+    ]);
+
+    const { result } = renderHookWithProviders(() => useInboxItems());
+
+    await waitFor(() =>
+      expect(result.current.items).toContainEqual(
+        expect.objectContaining({
+          kind: 'cover_ask_sent',
+          carerDisplayName: 'Andrea',
+        })
+      )
+    );
+  });
+
+  it('never fetches household shifts for a nanny', async () => {
+    mockUseIsOnboarded.mockImplementation(() => ({
+      role: 'nanny' as const,
+      status: 'onboarded' as const,
+    }));
+    const { result } = renderHookWithProviders(() => useInboxItems());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(rangeShifts).not.toHaveBeenCalled();
+  });
+
+  it('surfaces isError when the cover-ask fan-in fails — never empty-success', async () => {
+    rangeShifts.mockRejectedValue(new Error('shifts boom'));
+    const { result } = renderHookWithProviders(() => useInboxItems());
+    await waitFor(() => expect(result.current.isError).toBe(true), {
+      timeout: 5000,
+    });
+  });
+
+  it('returns recently approved weeks as doneItems, never in items', async () => {
+    listTimesheets.mockResolvedValue([
+      {
+        id: 'ts-approved',
+        household_id: HOUSEHOLD.id,
+        carer_id: CARER,
+        week_start: '2026-08-03',
+        status: 'approved',
+        query_note: null,
+        total_minutes: 600,
+        approved_at: new Date(Date.now() - 86_400_000).toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+    const { result } = renderHookWithProviders(() => useInboxItems());
+    await waitFor(() => expect(result.current.doneItems.length).toBe(1));
+    expect(result.current.doneItems[0]?.kind).toBe('approved_week');
+    expect(result.current.items).toEqual([]);
+  });
+
+  it('asks a parent for the second number when the household has a carer and none saved', async () => {
+    mockUseActiveHousehold.mockImplementation(() => ({
+      household: { ...HOUSEHOLD, state: 'live', emergency_contact_name: null },
+      householdId: HOUSEHOLD.id,
+      households: [
+        { ...HOUSEHOLD, state: 'live', emergency_contact_name: null },
+      ],
+      pastHouseholds: [],
+      setActiveHouseholdId: mock(),
+      isLoading: false,
+      isError: false,
+    }));
+    listMembers.mockResolvedValue([
+      { user_id: 'user-1', role: 'parent', status: 'active' },
+      {
+        user_id: CARER,
+        role: 'nanny',
+        status: 'active',
+        display_name_override: null,
+        profile_name: 'Andrea',
+      },
+    ]);
+    const { result } = renderHookWithProviders(() => useInboxItems());
+    await waitFor(() =>
+      expect(result.current.items).toContainEqual(
+        expect.objectContaining({
+          kind: 'emergency_contact_missing',
+          householdId: HOUSEHOLD.id,
+          carerDisplayName: 'Andrea',
+        })
+      )
+    );
   });
 });
