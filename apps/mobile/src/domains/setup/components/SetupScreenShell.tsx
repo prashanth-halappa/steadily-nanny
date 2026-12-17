@@ -41,6 +41,8 @@ interface SetupScreenShellProps {
   subtitle?: string;
   /** Optional hero illustration above the title (onboarding). */
   heroImage?: ImageSourcePropType;
+  /** Optional node above the title (e.g. the role screen's wordmark). */
+  topSlot?: ReactNode;
   children?: ReactNode;
   ctaLabel: string;
   onCta: () => void;
@@ -62,6 +64,7 @@ export function SetupScreenShell({
   title,
   subtitle,
   heroImage,
+  topSlot,
   children,
   ctaLabel,
   onCta,
@@ -120,6 +123,7 @@ export function SetupScreenShell({
           }}
         >
           <View>
+            {topSlot}
             {heroImage ? (
               <Image
                 source={heroImage}

@@ -149,13 +149,18 @@ no owner at all.
 
 ### 3.1 Role fork — `/onboarding/role`
 
+> Direction C restyle: role cards carry an icon tile + chevron and the C descriptions
+> ("keep track of pay" / "track your pay"); select + Continue (`role-screen-cta`) and the
+> separate create/join step are unchanged. The invite preview card also shows the role
+> (`code-preview-role`, from `invitePreview.role`).
+
 Delete the third card. `RoleScreen.tsx` loses `RoleCardSelection` (`:31`) and
 the `persistedRole` hack (`:50–51`) entirely; `selected` becomes a plain
 `SetupRole`.
 
 ```
 ┌ SetupScreenShell  progress = 1/6                              ─────
-│  [ hero: illustrations.onboardingRole  160×160 ]
+│  [ wordmark "Steadily" (H3, primary) — Direction C replaced the 160×160 hero ]
 │  H1     "Who are you?"                              32/40/600
 │  Body   "This sets up the right screens for you."   mutedForeground
 │

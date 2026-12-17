@@ -16,7 +16,7 @@
 import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { illustrations } from '@/assets/illustrations';
+import { H3 } from '@/src/components/ui/typography';
 import type { SetupRole } from '@/src/domains/setup/types';
 import {
   getSetupStepRoute,
@@ -54,7 +54,11 @@ export function RoleScreen() {
       // of a sequence neither question has picked yet — parent·create is 7
       // steps, helper is 4 — so any fraction shown here is a guess the bar
       // would have to walk back the moment the user answers.
-      heroImage={illustrations.onboardingRole}
+      topSlot={
+        <H3 testID="role-wordmark" className="mb-6 text-primary">
+          {t('onboarding.role.wordmark')}
+        </H3>
+      }
       title={t('onboarding.role.title')}
       subtitle={t('onboarding.role.subtitle')}
       ctaLabel={t('common:continue')}
@@ -63,6 +67,7 @@ export function RoleScreen() {
     >
       <RoleOptionCard
         testID="role-parent"
+        icon="parent"
         title={t('onboarding.role.parent.title')}
         description={t('onboarding.role.parent.description')}
         selected={selected === SETUP_ROLES.PARENT}
@@ -70,6 +75,7 @@ export function RoleScreen() {
       />
       <RoleOptionCard
         testID="role-nanny"
+        icon="nanny"
         title={t('onboarding.role.nanny.title')}
         description={t('onboarding.role.nanny.description')}
         selected={selected === SETUP_ROLES.NANNY}
