@@ -170,7 +170,7 @@ function ParentPatternBanners({
     perCarerPatterns.find(cp => cp.carerId === carerId)?.pattern ?? null;
 
   return (
-    <View className="gap-4">
+    <View className="gap-2">
       {bannerCarerIds.map(carerId => (
         <SchedulePatternBanner
           key={carerId ?? 'no-carer'}

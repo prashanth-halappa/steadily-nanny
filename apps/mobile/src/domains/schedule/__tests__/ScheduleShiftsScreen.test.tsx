@@ -23,9 +23,10 @@ import {
   it,
   mock,
 } from 'bun:test';
-import { act, fireEvent, render, within } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import { View } from 'react-native';
 import { addWeeks, getWeekStartISO } from '@/src/domains/timesheet/utils/week';
+import { addLocalDays } from '@/src/lib/localDate';
 import { wallClockToUtcIso } from '@/src/lib/wallClock';
 import {
   CALENDAR_VIEWS,
@@ -666,10 +667,11 @@ describe('ScheduleShiftsScreen', () => {
     // clock format (GOLDEN-FIXES #21), which is a display change, not a zone one.
     // Scoped to the shift's own row: the now-line also prints a time, and
     // between 9 and 10 AM / 5 and 6 PM New York it matched these too.
-    const row = within(getByTestId('schedule-shift-shift-tz'));
+    const row = within(getByTestId('schedule-shift-gutter-shift-tz'));
     expect(row.getByText(/9:00\s*AM/)).toBeTruthy();
     expect(row.getByText(/5:00\s*PM/)).toBeTruthy();
 
+    fireEvent.press(getByTestId('schedule-more'));
     fireEvent.press(getByTestId('calendar-view-week_ribbon'));
 
     // Monday (dow=1), hour 9 is occupied in America/New_York too — same
@@ -814,12 +816,14 @@ describe('ScheduleShiftsScreen', () => {
       expect(nanny.getByTestId('schedule-lead')).toBeTruthy();
       nanny.unmount();
 
+      // D-S7: the parent's one-carer lead gives way to the C summary.
       mockUseIsOnboarded.mockImplementation(() => ({
         role: 'parent',
         status: 'onboarded',
       }));
       const parent = render(<ScheduleShiftsScreen />);
-      expect(parent.getByTestId('schedule-lead')).toBeTruthy();
+      expect(parent.queryByTestId('schedule-lead')).toBeNull();
+      expect(parent.getByTestId('schedule-week-total')).toBeTruthy();
     });
 
     it('renders the no-carer lead, not "lead.parent" with an empty name, when the household has no carer on record', () => {
@@ -842,11 +846,12 @@ describe('ScheduleShiftsScreen', () => {
         status: 'onboarded',
       }));
 
-      const { getByTestId } = render(<ScheduleShiftsScreen />);
+      const { queryByTestId, queryByText } = render(<ScheduleShiftsScreen />);
 
-      expect(getByTestId('schedule-lead').props.children).toBe(
-        'lead.parentNoCarer'
-      );
+      // D-S7: no lead line at all for a one-or-no-carer parent — so never
+      // `lead.parent` with an empty name either.
+      expect(queryByTestId('schedule-lead')).toBeNull();
+      expect(queryByText(/lead\.parent/)).toBeNull();
     });
 
     // S7: naming only the first carer while counting every carer's shifts
@@ -923,7 +928,7 @@ describe('ScheduleShiftsScreen', () => {
       ).toBeNull();
     });
 
-    it('S7: a single carer still gets the ordinary lead.parent line, not the per-carer key', () => {
+    it('S7/D-S7: a single carer gets the C summary instead of a lead line, never the per-carer key', () => {
       mockUseIsOnboarded.mockImplementation(() => ({
         role: 'parent',
         status: 'onboarded',
@@ -947,9 +952,11 @@ describe('ScheduleShiftsScreen', () => {
         error: null,
       }));
 
-      const { getByTestId } = render(<ScheduleShiftsScreen />);
+      const { queryByTestId, getByTestId } = render(<ScheduleShiftsScreen />);
 
-      expect(getByTestId('schedule-lead').props.children).toBe('lead.parent');
+      // D-S7: the summary replaces "Priya is with the children N days".
+      expect(queryByTestId('schedule-lead')).toBeNull();
+      expect(getByTestId('schedule-week-total')).toBeTruthy();
     });
 
     // The week-total note ("Everyone's hours added together") is true only
@@ -1658,13 +1665,14 @@ describe('"Add a one-off shift" is a control, not the loudest thing beside the H
     return render(<ScheduleShiftsScreen />);
   }
 
-  it('renders it as a secondary Button', () => {
+  it("renders it as a real Button: Direction C's filled + circle", () => {
     const { getByTestId } = renderParent();
 
     const action = getByTestId('schedule-shifts-add-extra');
     // A bare Pressable has no `variant` — this prop only exists because the
-    // action is a real Button now.
-    expect(action.props.variant).toBe('secondary');
+    // action is a real Button.
+    expect(action.props.variant).toBe('default');
+    expect(action.props.accessibilityLabel).toBe('shifts.addExtra');
   });
 
   it('no longer sits in the heading row beside the H1', () => {
@@ -1794,15 +1802,15 @@ describe('Pattern B: a failed cover input never renders as "you are set up"', ()
   });
 });
 
-describe('continuous Agenda: week pages beyond the anchor week', () => {
+describe('Direction C: one week at a time, paged by the arrows (D-S2)', () => {
   const TZ = 'America/New_York';
   const thisWeek = getWeekStartISO(new Date(), TZ, 1);
   const nextWeek = addWeeks(thisWeek, 1);
   const lastWeek = addWeeks(thisWeek, -1);
 
-  function lastRanges(): readonly { from: string; to: string }[] {
-    const calls = mockUseShiftsRanges.mock.calls;
-    return calls[calls.length - 1]?.[1] ?? [];
+  function lastFrom(): unknown {
+    const calls = mockUseShiftsRange.mock.calls;
+    return calls[calls.length - 1]?.[1];
   }
 
   function renderAgenda() {
@@ -1822,172 +1830,102 @@ describe('continuous Agenda: week pages beyond the anchor week', () => {
   }
 
   afterEach(() => {
-    mockUseShiftsRanges.mockClear();
-    mockUseShiftsRanges.mockImplementation((_id, ranges) =>
-      ranges.map(() => ({
-        data: undefined,
-        isLoading: true,
-        isError: false,
-        refetch: mock(() => Promise.resolve()),
-      }))
-    );
-    mockUseHouseholdCommitments.mockImplementation(() => ({
-      data: [],
-      isLoading: false,
-      isError: false,
-    }));
     useCalendarViewStore.getState().reset();
   });
 
-  it('opens on the anchor week alone — no past page fetched up front', () => {
-    renderAgenda();
-    expect(mockUseShiftsRanges).toHaveBeenCalled();
-    expect(lastRanges()).toEqual([]);
-  });
-
-  it('the next week loads as its own page: a spinner while in flight, never "nothing scheduled"', () => {
+  it('opens on this week; the arrows page the Agenda itself', () => {
     const utils = renderAgenda();
+    expect(lastFrom()).toBe(wallClockToUtcIso(thisWeek, '00:00', TZ));
 
-    fireEvent.press(utils.getByTestId('schedule-agenda-load-later'));
+    fireEvent.press(utils.getByTestId('schedule-week-next'));
+    expect(lastFrom()).toBe(wallClockToUtcIso(nextWeek, '00:00', TZ));
+    expect(utils.getByTestId('calendar-agenda-view')).toBeTruthy();
 
-    expect(lastRanges()).toMatchObject([
-      {
-        from: wallClockToUtcIso(nextWeek, '00:00', TZ),
-        to: wallClockToUtcIso(addWeeks(nextWeek, 1), '00:00', TZ),
-      },
-    ]);
-    expect(
-      utils.getByTestId(`schedule-agenda-week-loading-${nextWeek}`)
-    ).toBeTruthy();
-    expect(
-      utils.queryByTestId(`schedule-agenda-week-empty-${nextWeek}`)
-    ).toBeNull();
-    // The anchor week is still there above it.
-    expect(utils.getByTestId('schedule-shift-shift-anchor')).toBeTruthy();
+    fireEvent.press(utils.getByTestId('schedule-week-prev'));
+    fireEvent.press(utils.getByTestId('schedule-week-prev'));
+    expect(lastFrom()).toBe(wallClockToUtcIso(lastWeek, '00:00', TZ));
   });
 
-  it('renders the loaded page’s shifts under the anchor week', () => {
-    mockUseShiftsRanges.mockImplementation((_id, ranges) =>
-      ranges.map(() => ({
-        data: [makeShift({ id: 'shift-next', local_date: nextWeek })],
-        isLoading: false,
-        isError: false,
-        refetch: mock(() => Promise.resolve()),
-      }))
-    );
+  it('"Show the next week" at the foot of the list is the same act as the arrow', () => {
     const utils = renderAgenda();
     fireEvent.press(utils.getByTestId('schedule-agenda-load-later'));
-
-    expect(utils.getByTestId('schedule-shift-shift-next')).toBeTruthy();
-    expect(utils.getByTestId('schedule-shift-shift-anchor')).toBeTruthy();
+    expect(lastFrom()).toBe(wallClockToUtcIso(nextWeek, '00:00', TZ));
   });
 
-  it('a failed page offers its own retry, and the rest of the agenda stays', () => {
-    const refetch = mock(() => Promise.resolve());
-    mockUseShiftsRanges.mockImplementation((_id, ranges) =>
-      ranges.map(() => ({
-        data: undefined,
-        isLoading: false,
-        isError: true,
-        refetch,
-      }))
-    );
+  it('"Today" comes back to this week and asks the Agenda to scroll to today', () => {
     const utils = renderAgenda();
-    fireEvent.press(utils.getByTestId('schedule-agenda-load-later'));
-
-    fireEvent.press(
-      utils.getByTestId(`schedule-agenda-week-error-${nextWeek}-button`)
-    );
-    expect(refetch).toHaveBeenCalledTimes(1);
-    expect(utils.getByTestId('schedule-shift-shift-anchor')).toBeTruthy();
-    expect(utils.queryByTestId('schedule-shifts-empty')).toBeNull();
-    expect(utils.queryByTestId('schedule-shifts-error')).toBeNull();
-  });
-
-  it('loads the past week ABOVE the header when the reader reaches the top', () => {
-    mockUseShiftsRanges.mockImplementation((_id, ranges) =>
-      ranges.map(() => ({
-        data: [makeShift({ id: 'shift-past', local_date: lastWeek })],
-        isLoading: false,
-        isError: false,
-        refetch: mock(() => Promise.resolve()),
-      }))
-    );
-    const utils = renderAgenda();
-    // The global FlashList mock drops scroll props; drive the real callbacks.
-    const list = () =>
+    const nowRequest = () =>
       utils.UNSAFE_root.findAll(
-        node => typeof node.props.onScrollBeginDrag === 'function'
-      )[0];
-    // No earlier week is wired until the reader actually drags.
-    expect(list()?.props.onStartReached).toBeUndefined();
-    act(() => {
-      list()?.props.onScrollBeginDrag();
-    });
-    act(() => {
-      list()?.props.onStartReached();
-    });
-    utils.rerender(
-      <ScheduleShiftsScreen pattern={{ status: 'accepted' } as never} />
-    );
-
-    expect(lastRanges()).toMatchObject([
-      {
-        from: wallClockToUtcIso(lastWeek, '00:00', TZ),
-        to: wallClockToUtcIso(thisWeek, '00:00', TZ),
-      },
-    ]);
-    const json = JSON.stringify(utils.toJSON());
-    expect(json.indexOf('"schedule-shift-shift-past"')).toBeGreaterThan(-1);
-    expect(json.indexOf('"schedule-shift-shift-past"')).toBeLessThan(
-      json.indexOf('"schedule-lead"')
-    );
+        node => typeof node.props.nowRequest === 'number'
+      )[0]?.props.nowRequest;
+    fireEvent.press(utils.getByTestId('schedule-week-next'));
+    const before = nowRequest();
+    fireEvent.press(utils.getByTestId('schedule-jump-today'));
+    expect(lastFrom()).toBe(wallClockToUtcIso(thisWeek, '00:00', TZ));
+    expect(nowRequest()).toBe(before + 1);
   });
 
-  it('Week view fetches no extra pages', () => {
+  it('keeps the same range: next stops at +12 weeks', () => {
+    const utils = renderAgenda();
+    for (let i = 0; i < 20; i++) {
+      fireEvent.press(utils.getByTestId('schedule-week-next'));
+    }
+    expect(lastFrom()).toBe(
+      wallClockToUtcIso(addWeeks(thisWeek, 12), '00:00', TZ)
+    );
+    expect(
+      utils.getByTestId('schedule-week-next').props.accessibilityState
+    ).toEqual({ disabled: true });
+    // At the cap the footer has nowhere to go either.
+    expect(utils.queryByTestId('schedule-agenda-load-later')).toBeNull();
+  });
+
+  it("a focusUncovered deep link lands on the gap's own week, in the Agenda", () => {
     useCalendarViewStore
       .getState()
       .setView('parent', CALENDAR_VIEWS.WEEK_RIBBON);
+    const target = addWeeks(thisWeek, 2);
+    mockSearchParams = { localDate: target, focusUncovered: '1' };
     renderAgenda();
-    expect(mockUseShiftsRanges).toHaveBeenCalled();
-    expect(lastRanges()).toEqual([]);
+    expect(lastFrom()).toBe(
+      wallClockToUtcIso(addWeeks(thisWeek, 2), '00:00', TZ)
+    );
+    expect(useCalendarViewStore.getState().parentView).toBe(
+      CALENDAR_VIEWS.AGENDA
+    );
   });
 
-  it('opens on the NOW block, and the Week arrows never move the Agenda', () => {
-    const listProps = (utils: ReturnType<typeof render>) =>
-      utils.UNSAFE_root.findAll(
-        node =>
-          node.props.testID === 'schedule-shifts-list' &&
-          Array.isArray(node.props.data)
-      )[0]?.props as {
-        data: { key: string }[];
-        initialScrollIndex?: number;
-      };
+  it('after a deep-link landing, the arrows still page away (the landing applies once)', () => {
+    const target = addWeeks(thisWeek, 2);
+    mockSearchParams = { localDate: target, focusUncovered: '1' };
     const utils = renderAgenda();
-    const opened = listProps(utils);
-    expect(opened.data[opened.initialScrollIndex ?? -1]?.key).toBe('hero');
-    expect(utils.getByTestId('schedule-agenda-now')).toBeTruthy();
-
-    // Page the Week grid forward, then come back to the Agenda.
-    fireEvent.press(utils.getByTestId('calendar-view-week_ribbon'));
     fireEvent.press(utils.getByTestId('schedule-week-next'));
-    fireEvent.press(utils.getByTestId('calendar-view-agenda'));
-
-    const calls = mockUseShiftsRange.mock.calls;
-    expect(calls[calls.length - 1]?.[1]).toBe(
-      wallClockToUtcIso(thisWeek, '00:00', TZ)
+    expect(lastFrom()).toBe(
+      wallClockToUtcIso(addWeeks(thisWeek, 3), '00:00', TZ)
     );
   });
 });
 
-describe('pinned controls (layout spec §9): Agenda one row [switcher · Today · + · gear]; Week adds the nav', () => {
-  function withShifts() {
+describe('Direction C pinned bar: title, ⋯, +, gear, week nav, summary, day strip', () => {
+  const TZ = 'America/New_York';
+  const thisWeek = getWeekStartISO(new Date(), TZ, 1);
+
+  function withShifts(role: 'parent' | 'nanny' = 'parent') {
     mockUseIsOnboarded.mockImplementation(() => ({
-      role: 'parent',
+      role,
       status: 'onboarded',
     }));
     mockUseShiftsRange.mockImplementation(() => ({
-      data: [makeShift({ id: 'shift-pinned' })],
+      data: [
+        makeShift({ id: 'shift-pinned', local_date: thisWeek }),
+        makeShift({
+          id: 'shift-asked',
+          local_date: addLocalDays(thisWeek, 1),
+          starts_at: `${addLocalDays(thisWeek, 1)}T13:00:00.000Z`,
+          ends_at: `${addLocalDays(thisWeek, 1)}T16:00:00.000Z`,
+          status: 'pending',
+        }),
+      ],
       isLoading: false,
       isError: false,
       error: null,
@@ -1996,81 +1934,68 @@ describe('pinned controls (layout spec §9): Agenda one row [switcher · Today �
 
   afterEach(() => {
     useCalendarViewStore.getState().reset();
+    mockUseHouseholdCommitments.mockImplementation(() => ({
+      data: [],
+      isLoading: false,
+      isError: false,
+    }));
   });
 
-  it('Agenda: switcher, Today, + and the gear are pinned, in that order; no week arrows, no chip', () => {
+  it('pins the controls above the list; nothing of them scrolls away', () => {
     withShifts();
     const utils = render(<ScheduleShiftsScreen showBack={false} />);
     const bar = utils.getByTestId('schedule-controls-bar');
     const list = utils.getByTestId('schedule-shifts-list');
-
     for (const id of [
-      'calendar-view-switcher',
+      'schedule-more',
       'schedule-shifts-add-extra',
       'header-settings',
       'schedule-jump-today',
+      'schedule-week-prev',
+      'schedule-week-label',
+      'schedule-week-next',
+      'schedule-week-total',
+      'schedule-day-strip',
+      'schedule-family-name',
     ]) {
       expect(within(bar).getByTestId(id)).toBeTruthy();
       expect(within(list).queryByTestId(id)).toBeNull();
     }
-    for (const id of [
-      'schedule-week-prev',
-      'schedule-week-label',
-      'schedule-week-next',
-    ]) {
-      expect(utils.queryByTestId(id)).toBeNull();
-    }
-    const order = [
-      'calendar-view-switcher',
-      'schedule-jump-today',
-      'schedule-shifts-add-extra',
-      'header-settings',
-    ];
-    const json = JSON.stringify(utils.toJSON());
-    expect(
-      [...order].sort((a, b) => json.indexOf(`"${a}"`) - json.indexOf(`"${b}"`))
-    ).toEqual(order);
     expect(utils.queryByTestId('schedule-cover-week-summary')).toBeNull();
-    // The hero (title, lead) still scrolls, as the NOW block.
-    expect(within(list).getByTestId('schedule-lead')).toBeTruthy();
   });
 
-  it('"Today" asks the Agenda to scroll back to the NOW block', () => {
+  it('the view switch lives under ⋯, with the same calendar-view ids', () => {
     withShifts();
     const utils = render(<ScheduleShiftsScreen />);
-    const nowRequest = () =>
-      utils.UNSAFE_root.findAll(
-        node => typeof node.props.nowRequest === 'number'
-      )[0]?.props.nowRequest;
-    const before = nowRequest();
-    fireEvent.press(utils.getByTestId('schedule-jump-today'));
-    expect(nowRequest()).toBe(before + 1);
+    expect(
+      within(utils.getByTestId('schedule-controls-bar')).queryByTestId(
+        'calendar-view-switcher'
+      )
+    ).toBeNull();
+    fireEvent.press(utils.getByTestId('schedule-more'));
+    expect(utils.getByTestId('schedule-more-sheet-modal').props.visible).toBe(
+      true
+    );
+    fireEvent.press(utils.getByTestId('calendar-view-week_ribbon'));
+    expect(utils.getByTestId('calendar-week-ribbon-view')).toBeTruthy();
+    // Picking a view closes the sheet.
+    expect(utils.getByTestId('schedule-more-sheet-modal').props.visible).toBe(
+      false
+    );
   });
 
-  it('Week: row 2 is the week nav; Add shift stays pinned in row 1; no "Today"', () => {
+  it('Week view on this week has no "Today"; a paged week gets it back', () => {
     useCalendarViewStore
       .getState()
       .setView('parent', CALENDAR_VIEWS.WEEK_RIBBON);
     withShifts();
     const utils = render(<ScheduleShiftsScreen />);
-    const bar = utils.getByTestId('schedule-controls-bar');
-    const ribbon = utils.getByTestId('calendar-week-ribbon-view');
-
-    for (const id of [
-      'calendar-view-switcher',
-      'schedule-shifts-add-extra',
-      'schedule-week-prev',
-      'schedule-week-label',
-      'schedule-week-next',
-    ]) {
-      expect(within(bar).getByTestId(id)).toBeTruthy();
-      expect(within(ribbon).queryByTestId(id)).toBeNull();
-    }
     expect(utils.queryByTestId('schedule-jump-today')).toBeNull();
-    expect(within(ribbon).getByTestId('schedule-lead')).toBeTruthy();
+    fireEvent.press(utils.getByTestId('schedule-week-next'));
+    expect(utils.getByTestId('schedule-jump-today')).toBeTruthy();
   });
 
-  it('the empty state keeps the bar', () => {
+  it('the empty state keeps the bar, arrows included', () => {
     mockUseShiftsRange.mockImplementation(() => ({
       data: [],
       isLoading: false,
@@ -2078,13 +2003,104 @@ describe('pinned controls (layout spec §9): Agenda one row [switcher · Today �
       error: null,
     }));
     const utils = render(<ScheduleShiftsScreen />);
-
     expect(utils.getByTestId('schedule-shifts-empty')).toBeTruthy();
+    const bar = within(utils.getByTestId('schedule-controls-bar'));
+    expect(bar.getByTestId('schedule-week-next')).toBeTruthy();
+    expect(bar.getByTestId('schedule-more')).toBeTruthy();
+  });
+
+  it('parent summary: confirmed · asked · not booked (D-S7)', () => {
+    withShifts();
+    mockUseHouseholdCommitments.mockImplementation(() => ({
+      data: [makeCommitment()],
+      isLoading: false,
+      isError: false,
+    }));
+    const utils = render(<ScheduleShiftsScreen />);
+    expect(utils.getByTestId('schedule-week-total').props.children).toBe(
+      'summary.confirmed · summary.asked · summary.notBooked'
+    );
+  });
+
+  it('a nanny never gets the not-booked segment (NEED-COVERAGE §7)', () => {
+    withShifts('nanny');
+    mockUseHouseholdCommitments.mockImplementation(() => ({
+      data: [makeCommitment()],
+      isLoading: false,
+      isError: false,
+    }));
+    const utils = render(<ScheduleShiftsScreen />);
+    expect(utils.getByTestId('schedule-week-total').props.children).toBe(
+      'summary.confirmed · summary.asked'
+    );
+    expect(utils.queryAllByTestId(/^schedule-uncovered-/)).toHaveLength(0);
+  });
+
+  it('a failed care-hours read drops not-booked and offers the retry', () => {
+    withShifts();
+    mockUseHouseholdCommitments.mockImplementation(() => ({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch: mock(() => Promise.resolve()),
+    }));
+    const utils = render(<ScheduleShiftsScreen />);
+    expect(utils.getByTestId('schedule-week-total').props.children).toBe(
+      'summary.confirmed · summary.asked'
+    );
+    expect(utils.getByTestId('schedule-cover-retry')).toBeTruthy();
+  });
+
+  it('no summary and no strip dots while the week loads — never "0h confirmed"', () => {
+    mockUseIsOnboarded.mockImplementation(() => ({
+      role: 'parent',
+      status: 'onboarded',
+    }));
+    mockUseShiftsRange.mockImplementation(() => ({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      error: null,
+    }));
+    const utils = render(<ScheduleShiftsScreen />);
+    expect(utils.queryByTestId('schedule-week-total')).toBeNull();
+    expect(utils.queryAllByTestId(/^schedule-day-strip-dot-/)).toHaveLength(0);
+  });
+
+  it('the day strip dots a confirmed day green-status and an asked day amber-status', () => {
+    withShifts();
+    const utils = render(<ScheduleShiftsScreen />);
     expect(
-      within(utils.getByTestId('schedule-controls-bar')).getByTestId(
-        'calendar-view-switcher'
-      )
+      utils.getByTestId(`schedule-day-strip-dot-${thisWeek}`)
     ).toBeTruthy();
+    expect(
+      utils.getByTestId(`schedule-day-strip-${thisWeek}`).props
+        .accessibilityLabel
+    ).toContain('dayStrip.covered');
+    expect(
+      utils.getByTestId(`schedule-day-strip-${addLocalDays(thisWeek, 1)}`).props
+        .accessibilityLabel
+    ).toContain('dayStrip.attention');
+  });
+
+  it('the gap explainer and "Change our care hours" ride the ⋯ sheet, for a parent with gaps', () => {
+    withShifts();
+    mockUseHouseholdCommitments.mockImplementation(() => ({
+      data: [makeCommitment()],
+      isLoading: false,
+      isError: false,
+    }));
+    const parent = render(<ScheduleShiftsScreen />);
+    const sheet = within(parent.getByTestId('schedule-more-sheet-modal'));
+    expect(sheet.getByTestId('schedule-uncovered-explainer')).toBeTruthy();
+    expect(
+      sheet.getByTestId('schedule-uncovered-hours-explainer')
+    ).toBeTruthy();
+    parent.unmount();
+
+    withShifts('nanny');
+    const nanny = render(<ScheduleShiftsScreen />);
+    expect(nanny.queryByTestId('schedule-uncovered-explainer')).toBeNull();
   });
 });
 

@@ -1,26 +1,21 @@
 /**
  * @module domains/schedule/__tests__/AgendaView.pages.test
  *
- * The continuous Agenda: `weeks` turns the list into a run of week pages.
- * Each page owns its own state — a page still loading or failed never reads
- * as "nothing on" (CLAUDE.md, "Ungated queries stating facts"); a loaded
- * page with nothing at all collapses to one separator instead of seven bare
- * days; the screen's header rides as an item directly above the anchor week
- * so past pages can load above it.
+ * Direction C (D-S2/D-S4): the Agenda shows ONE week, paged by the screen's
+ * arrows. Its header rides as the list header (`schedule-agenda-now`), a
+ * "Show the next week" footer pages forward, "Today" scrolls to today's day,
+ * consecutive identical plain days fold into one row that expands on tap,
+ * and consecutive empty days fold into one line.
  */
 import { beforeAll, describe, expect, it, mock } from 'bun:test';
 import type { Shift } from '@steadily-nanny/shared-types/schemas/shift.schema';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import { Text } from 'react-native';
-import { getWeekStartISO } from '@/src/domains/timesheet/utils/week';
 import { localDateInZone } from '@/src/lib/localDate';
-import type { AgendaWeek } from '../components/AgendaView';
 
 const HOUSEHOLD_ID = '11111111-1111-4111-8111-111111111111';
 const TZ = 'America/New_York';
-const PAST = '2026-07-27';
 const ANCHOR = '2026-08-03';
-const NEXT = '2026-08-10';
 
 function weekDates(start: string): string[] {
   const [y, m, d] = start.split('-').map(Number);
@@ -29,15 +24,6 @@ function weekDates(start: string): string[] {
       .toISOString()
       .slice(0, 10)
   );
-}
-
-function week(start: string, overrides: Partial<AgendaWeek> = {}): AgendaWeek {
-  return {
-    weekStart: start,
-    dates: weekDates(start),
-    status: 'ready',
-    ...overrides,
-  };
 }
 
 beforeAll(() => {
@@ -110,10 +96,9 @@ function makeShift(id: string, localDate: string): Shift {
   } as Shift;
 }
 
-function renderPages(
-  weeks: AgendaWeek[],
+function renderWeek(
   shifts: Shift[],
-  extra: { onLoadLater?: () => void } = {}
+  extra: Partial<Parameters<typeof AgendaView>[0]> = {}
 ) {
   return render(
     <AgendaView
@@ -121,19 +106,18 @@ function renderPages(
       householdId={HOUSEHOLD_ID}
       displayTimeZone={TZ}
       householdTimeZone={TZ}
-      weeks={weeks}
-      heroWeekStart={ANCHOR}
+      weekDates={weekDates(ANCHOR)}
       listHeader={<Text testID="hero">hero</Text>}
-      onLoadLater={extra.onLoadLater}
+      {...extra}
     />
   );
 }
 
 type ListProps = {
-  data: { key: string }[];
+  data: { key: string; type: string }[];
   initialScrollIndex?: number;
   onStartReached?: () => void;
-  onScrollBeginDrag?: () => void;
+  onEndReached?: () => void;
 };
 function listProps(utils: ReturnType<typeof render>): ListProps {
   return utils.UNSAFE_root.findAll(
@@ -141,197 +125,41 @@ function listProps(utils: ReturnType<typeof render>): ListProps {
   )[0]?.props as ListProps;
 }
 
-/** Document order of the given testIDs in the rendered tree. */
-function orderOf(json: unknown, ids: string[]): string[] {
-  const text = JSON.stringify(json);
-  return [...ids].sort(
-    (a, b) => text.indexOf(`"${a}"`) - text.indexOf(`"${b}"`)
-  );
-}
-
-describe('AgendaView week pages', () => {
-  it('renders every loaded week in date order; with nothing from today on, the NOW block falls in after the anchor week', () => {
-    const shifts = [
-      makeShift('s-past', '2026-07-29'),
-      makeShift('s-anchor', '2026-08-04'),
-      makeShift('s-next', '2026-08-12'),
-    ];
-    const utils = renderPages([week(PAST), week(ANCHOR), week(NEXT)], shifts);
-
-    // Every date here is in the past, so no day is >= today: the fallback
-    // puts the NOW block right after the anchor (current) week.
-    const ids = [
-      'schedule-shift-s-past',
-      `schedule-day-${ANCHOR}`,
-      'schedule-shift-s-anchor',
-      'hero',
-      'schedule-shift-s-next',
-    ];
-    for (const id of ids) {
-      expect(utils.getByTestId(id)).toBeTruthy();
-    }
-    expect(orderOf(utils.toJSON(), ids)).toEqual(ids);
-    // A week with something on keeps its seven day headers, as before.
-    for (const date of weekDates(NEXT)) {
-      expect(utils.getByTestId(`schedule-day-${date}`)).toBeTruthy();
-    }
+describe('AgendaView: one paged week', () => {
+  it('the screen header rides as the list header, wrapped as schedule-agenda-now', () => {
+    const utils = renderWeek([makeShift('s1', '2026-08-04')]);
+    expect(utils.getByTestId('schedule-agenda-now')).toBeTruthy();
+    expect(utils.getByTestId('hero')).toBeTruthy();
+    // No continuous paging: nothing loads on reaching either end.
+    expect(listProps(utils).onStartReached).toBeUndefined();
+    expect(listProps(utils).onEndReached).toBeUndefined();
   });
 
-  it('a loaded week with nothing at all collapses to one separator, not seven bare days', () => {
-    const utils = renderPages(
-      [week(ANCHOR), week(NEXT)],
-      [makeShift('s-anchor', '2026-08-04')]
-    );
-
-    expect(
-      utils.getByTestId(`schedule-agenda-week-empty-${NEXT}`)
-    ).toBeTruthy();
-    expect(utils.queryByTestId(`schedule-day-${NEXT}`)).toBeNull();
-  });
-
-  it('a week still loading shows a spinner, never the empty separator or its days', () => {
-    const utils = renderPages(
-      [week(ANCHOR), week(NEXT, { status: 'loading' })],
-      [makeShift('s-anchor', '2026-08-04')]
-    );
-
-    expect(
-      utils.getByTestId(`schedule-agenda-week-loading-${NEXT}`)
-    ).toBeTruthy();
-    expect(
-      utils.queryByTestId(`schedule-agenda-week-empty-${NEXT}`)
-    ).toBeNull();
-    expect(utils.queryByTestId(`schedule-day-${NEXT}`)).toBeNull();
-  });
-
-  it('a failed week offers its own retry, never the empty separator', () => {
-    const onRetry = mock();
-    const utils = renderPages(
-      [week(ANCHOR), week(NEXT, { status: 'error', onRetry })],
-      [makeShift('s-anchor', '2026-08-04')]
-    );
-
-    expect(
-      utils.queryByTestId(`schedule-agenda-week-empty-${NEXT}`)
-    ).toBeNull();
-    fireEvent.press(
-      utils.getByTestId(`schedule-agenda-week-error-${NEXT}-button`)
-    );
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('offers the next week at the foot of the list when more can load', () => {
-    const onLoadLater = mock();
-    const utils = renderPages(
-      [week(ANCHOR)],
-      [makeShift('s-anchor', '2026-08-04')],
-      { onLoadLater }
-    );
-
-    fireEvent.press(utils.getByTestId('schedule-agenda-load-later'));
-    expect(onLoadLater).toHaveBeenCalledTimes(1);
-  });
-
-  it('no foot button while the last week is still loading, or when nothing more can load', () => {
-    const loading = renderPages(
-      [week(ANCHOR), week(NEXT, { status: 'loading' })],
-      [],
-      { onLoadLater: mock() }
-    );
-    expect(loading.queryByTestId('schedule-agenda-load-later')).toBeNull();
-    loading.unmount();
-
-    const capped = renderPages([week(ANCHOR)], [makeShift('s', '2026-08-04')]);
-    expect(capped.queryByTestId('schedule-agenda-load-later')).toBeNull();
-  });
-
-  it('NOW block sits directly above the first day from today on, under its week divider', () => {
-    const today = localDateInZone(TZ);
-    const thisWeek = getWeekStartISO(new Date(), TZ, 1);
-    const utils = render(
-      <AgendaView
-        shifts={[makeShift('s-now', today)]}
-        householdId={HOUSEHOLD_ID}
-        displayTimeZone={TZ}
-        householdTimeZone={TZ}
-        weeks={[week(thisWeek)]}
-        heroWeekStart={thisWeek}
-        listHeader={<Text testID="hero">hero</Text>}
-      />
-    );
-    const ids = [
-      `schedule-agenda-week-label-${thisWeek}`,
-      'schedule-agenda-now',
-      `schedule-day-${today}`,
-    ];
-    for (const id of ids) {
-      expect(utils.getByTestId(id)).toBeTruthy();
-    }
-    expect(orderOf(utils.toJSON(), ids)).toEqual(ids);
-    if (today !== thisWeek) {
-      // The week's past days stay above the NOW block.
-      expect(
-        orderOf(utils.toJSON(), [
-          `schedule-day-${thisWeek}`,
-          'schedule-agenda-now',
-        ])
-      ).toEqual([`schedule-day-${thisWeek}`, 'schedule-agenda-now']);
-    }
-  });
-
-  it('a week divider opens every filled week; an empty or unloaded week keeps its single line instead', () => {
-    const utils = renderPages(
-      [week(PAST, { status: 'loading' }), week(ANCHOR), week(NEXT)],
-      [makeShift('s-anchor', '2026-08-04')]
-    );
-    expect(
-      utils.getByTestId(`schedule-agenda-week-label-${ANCHOR}`)
-    ).toBeTruthy();
-    expect(
-      utils.queryByTestId(`schedule-agenda-week-label-${NEXT}`)
-    ).toBeNull();
-    expect(
-      utils.queryByTestId(`schedule-agenda-week-label-${PAST}`)
-    ).toBeNull();
-  });
-
-  it('opens on the NOW block (initialScrollIndex), and loads no earlier week until the reader drags', () => {
-    const onLoadEarlier = mock();
-    const utils = render(
-      <AgendaView
-        shifts={[makeShift('s-anchor', '2026-08-04')]}
-        householdId={HOUSEHOLD_ID}
-        displayTimeZone={TZ}
-        householdTimeZone={TZ}
-        weeks={[week(ANCHOR)]}
-        heroWeekStart={ANCHOR}
-        listHeader={<Text testID="hero">hero</Text>}
-        onLoadEarlier={onLoadEarlier}
-      />
-    );
-    const props = listProps(utils);
-    expect(props.data[props.initialScrollIndex ?? -1]?.key).toBe('hero');
-    // FlashList can fire onStartReached during mount, before the initial
-    // offset settles — so it isn't wired until a real drag.
-    expect(props.onStartReached).toBeUndefined();
-    act(() => {
-      props.onScrollBeginDrag?.();
+  it('offers the next week at the foot of the list when the screen can page', () => {
+    const onShowNextWeek = mock();
+    const utils = renderWeek([makeShift('s1', '2026-08-04')], {
+      onShowNextWeek,
     });
-    expect(listProps(utils).onStartReached).toBe(onLoadEarlier);
+    fireEvent.press(utils.getByTestId('schedule-agenda-load-later'));
+    expect(onShowNextWeek).toHaveBeenCalledTimes(1);
   });
 
-  it('"Today" (nowRequest) scrolls back to the NOW block, animated', () => {
+  it('no footer at the range cap', () => {
+    const utils = renderWeek([makeShift('s1', '2026-08-04')]);
+    expect(utils.queryByTestId('schedule-agenda-load-later')).toBeNull();
+  });
+
+  it('"Today" (nowRequest) scrolls to today\'s day header, animated', () => {
+    const today = localDateInZone(TZ);
     const scrollToIndex = mock();
     const listRef = { current: { scrollToIndex } } as never;
     const view = (nowRequest: number) => (
       <AgendaView
-        shifts={[makeShift('s-anchor', '2026-08-04')]}
+        shifts={[makeShift('s-today', today)]}
         householdId={HOUSEHOLD_ID}
         displayTimeZone={TZ}
         householdTimeZone={TZ}
-        weeks={[week(ANCHOR)]}
-        heroWeekStart={ANCHOR}
-        listHeader={<Text testID="hero">hero</Text>}
+        weekDates={[today]}
         listRef={listRef}
         nowRequest={nowRequest}
       />
@@ -339,11 +167,14 @@ describe('AgendaView week pages', () => {
     const utils = render(view(0));
     expect(scrollToIndex).not.toHaveBeenCalled();
     utils.rerender(view(1));
-    const index = listProps(utils).data.findIndex(item => item.key === 'hero');
+    const index = listProps(utils).data.findIndex(
+      item => item.key === `header-${today}`
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
     expect(scrollToIndex).toHaveBeenCalledWith({ index, animated: true });
   });
 
-  it('a deep-link focus jumps to its gap once: page loads do not re-jump', () => {
+  it('a deep-link focus jumps to its gap once', () => {
     const window = {
       childId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
       commitmentId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
@@ -354,23 +185,109 @@ describe('AgendaView week pages', () => {
     const key = `${window.childId}|${window.commitmentId}|${window.startsAt}|${window.endsAt}`;
     const scrollToIndex = mock();
     const listRef = { current: { scrollToIndex } } as never;
-    const view = (weeks: AgendaWeek[]) => (
+    const view = (shifts: Shift[]) => (
       <AgendaView
-        shifts={[]}
+        shifts={shifts}
         householdId={HOUSEHOLD_ID}
         displayTimeZone={TZ}
         householdTimeZone={TZ}
-        weeks={weeks}
-        heroWeekStart={ANCHOR}
+        weekDates={weekDates(ANCHOR)}
         uncoveredByDay={{ '2026-08-04': [window] }}
         focusUncoveredKey={key}
         listRef={listRef}
       />
     );
+    const utils = render(view([]));
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    utils.rerender(view([makeShift('late', '2026-08-06')]));
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    expect(
+      utils.getByTestId(`schedule-uncovered-${key}`).props.style
+    ).toBeTruthy();
+  });
+});
 
-    const utils = render(view([week(ANCHOR)]));
-    expect(scrollToIndex).toHaveBeenCalledTimes(1);
-    utils.rerender(view([week(ANCHOR), week(NEXT, { status: 'loading' })]));
-    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+describe('AgendaView: Direction C day folds', () => {
+  it('three identical plain days fold into one row; a tap opens them back into per-day rows', () => {
+    const shifts = ['2026-08-03', '2026-08-04', '2026-08-05'].map(d =>
+      makeShift(`s-${d}`, d)
+    );
+    const utils = renderWeek(shifts);
+    const row = utils.getByTestId('schedule-day-group-row-2026-08-03');
+    expect(utils.getByTestId('schedule-day-group-2026-08-03')).toBeTruthy();
+    // The folded days have no per-day rows until opened.
+    expect(utils.queryByTestId('schedule-shift-s-2026-08-04')).toBeNull();
+    expect(utils.getByText('agenda.groupDays')).toBeTruthy();
+
+    fireEvent.press(row);
+    expect(utils.queryByTestId('schedule-day-group-row-2026-08-03')).toBeNull();
+    for (const d of ['2026-08-03', '2026-08-04', '2026-08-05']) {
+      expect(utils.getByTestId(`schedule-shift-s-${d}`)).toBeTruthy();
+      expect(utils.getByTestId(`schedule-day-${d}`)).toBeTruthy();
+    }
+  });
+
+  it('a day with its own pill (short notice) never folds', () => {
+    const shifts = [
+      makeShift('a', '2026-08-03'),
+      { ...makeShift('b', '2026-08-04'), is_short_notice: true },
+      makeShift('c', '2026-08-05'),
+    ];
+    const utils = renderWeek(shifts);
+    expect(utils.queryByTestId('schedule-day-group-row-2026-08-03')).toBeNull();
+    for (const id of ['a', 'b', 'c']) {
+      expect(utils.getByTestId(`schedule-shift-${id}`)).toBeTruthy();
+    }
+  });
+
+  it('different times, or a pending (asked) day, never fold', () => {
+    const shifts = [
+      makeShift('a', '2026-08-03'),
+      {
+        ...makeShift('b', '2026-08-04'),
+        ends_at: '2026-08-04T22:00:00.000Z',
+      },
+      { ...makeShift('c', '2026-08-05'), status: 'pending' as const },
+      { ...makeShift('d', '2026-08-06'), status: 'pending' as const },
+    ];
+    const utils = renderWeek(shifts);
+    expect(listProps(utils).data.some(item => item.type === 'group')).toBe(
+      false
+    );
+  });
+
+  it('today never folds, even when it matches its neighbours', () => {
+    const today = localDateInZone(TZ);
+    const [y, m, d] = today.split('-').map(Number);
+    const next = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, (d ?? 1) + 1))
+      .toISOString()
+      .slice(0, 10);
+    const utils = render(
+      <AgendaView
+        shifts={[makeShift('t', today), makeShift('n', next)]}
+        householdId={HOUSEHOLD_ID}
+        displayTimeZone={TZ}
+        householdTimeZone={TZ}
+        weekDates={[today, next]}
+      />
+    );
+    expect(utils.getByTestId('schedule-shift-t')).toBeTruthy();
+    expect(utils.getByTestId('schedule-shift-n')).toBeTruthy();
+  });
+
+  it('consecutive empty days fold into one line with the screen-chosen label', () => {
+    const utils = renderWeek([makeShift('s1', '2026-08-05')], {
+      emptyDaysLabel: 'No care planned',
+    });
+    // Mon 3 + Tue 4 → one line; Thu 6 … Sun 9 → one line.
+    expect(utils.getByTestId('schedule-empty-days-2026-08-03')).toBeTruthy();
+    expect(utils.getByTestId('schedule-empty-days-2026-08-06')).toBeTruthy();
+    expect(utils.queryByTestId('schedule-day-2026-08-04')).toBeNull();
+    expect(utils.getAllByText('No care planned')).toHaveLength(2);
+  });
+
+  it('without a screen label, an empty run says only "No shifts" — never a care claim', () => {
+    const utils = renderWeek([makeShift('s1', '2026-08-05')]);
+    expect(utils.getAllByText('agenda.noShifts').length).toBeGreaterThan(0);
   });
 });

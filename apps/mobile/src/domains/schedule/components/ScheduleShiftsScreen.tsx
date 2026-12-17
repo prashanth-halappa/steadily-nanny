@@ -7,16 +7,13 @@
  *
  * Week offset: 0 = current week; forward clamped at
  * `MATERIALISATION_HORIZON_WEEKS` (shared-types — matches API
- * materialisation horizon); back at −104. Shares `WeekNavHeader` with Hours
- * so the two tabs cannot drift.
+ * materialisation horizon); back at −104.
  *
- * The week offset names the ANCHOR week: the hero band, the summary chip and
- * every empty/error/loading gate below speak about it, and the Week view
- * shows it. The Agenda scrolls continuously around it — further week pages
- * load above (`onStartReached`) and below (`onEndReached`) the anchor, each
- * its own query with its own loading/error state. The arrows still work in
- * Agenda as "jump to week": they move the anchor and the Agenda restarts
- * there.
+ * Direction C (D-S2): every view pages ONE week at a time with the arrows —
+ * the Agenda included. The pinned bar carries the title, ⋯ (view switch and
+ * gap explainer), +, the gear, the week nav with its cover summary
+ * ("36h confirmed · 3h asked · 4h not booked") and the day strip; every
+ * empty/error/loading gate below speaks about the week on screen.
  */
 
 import type { FlashListRef } from '@shopify/flash-list';
@@ -24,7 +21,12 @@ import { MATERIALISATION_HORIZON_WEEKS } from '@steadily-nanny/shared-types';
 import type { SchedulePattern } from '@steadily-nanny/shared-types/schemas/schedule.schema';
 import { uncoveredKey } from '@steadily-nanny/shared-types/uncoveredCare';
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
-import { Plus } from 'lucide-react-native';
+import {
+  ChevronLeft,
+  ChevronRight,
+  MoreHorizontal,
+  Plus,
+} from 'lucide-react-native';
 import {
   type ReactNode,
   useCallback,
@@ -34,9 +36,10 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { illustrations } from '@/assets/illustrations';
 import { SCREEN_CONTENT_STYLE } from '@/lib/design-tokens';
+import { useElevation } from '@/lib/design-tokens/elevation';
 import { Icon } from '@/lib/icons/iconWithClassName';
 import { useTabBarScrollPadding } from '@/lib/layout/useTabBarScrollPadding';
 import { ErrorState } from '@/src/components/custom/ErrorState';
@@ -48,18 +51,15 @@ import { EmptyState } from '@/src/components/ui/empty-state';
 import { LoadingIndicator } from '@/src/components/ui/loading-indicator';
 import { ScreenWash } from '@/src/components/ui/screen-wash';
 import { SettingsHeaderButton } from '@/src/components/ui/settings-header-button';
-import { Figure28, H1, Small } from '@/src/components/ui/typography';
-import { WeekNavHeader } from '@/src/components/ui/week-nav-header';
+import { Body, H1, Small } from '@/src/components/ui/typography';
 import {
   type AgendaItem,
   AgendaView,
-  type AgendaWeek,
 } from '@/src/domains/schedule/components/AgendaView';
-import {
-  CalendarViewSwitcher,
-  useCalendarViewPreference,
-} from '@/src/domains/schedule/components/CalendarViewSwitcher';
+import { useCalendarViewPreference } from '@/src/domains/schedule/components/CalendarViewSwitcher';
 import { CrossFamilyRhythmView } from '@/src/domains/schedule/components/CrossFamilyRhythmView';
+import { ScheduleDayStrip } from '@/src/domains/schedule/components/ScheduleDayStrip';
+import { ScheduleMoreSheet } from '@/src/domains/schedule/components/ScheduleMoreSheet';
 import { WeekRibbonView } from '@/src/domains/schedule/components/WeekRibbonView';
 import { useHouseholdCarers } from '@/src/domains/schedule/hooks/useHouseholdCarers';
 import { carerDayBreakdown } from '@/src/domains/schedule/utils/carerDayBreakdown';
@@ -68,11 +68,9 @@ import {
   NO_COVER,
 } from '@/src/domains/schedule/utils/coverDays';
 import { resolveCarerName } from '@/src/domains/schedule/utils/memberDisplayName';
-import {
-  RESOLVED_STATUSES,
-  totalCoveringMinutes,
-} from '@/src/domains/schedule/utils/shiftGrouping';
+import { RESOLVED_STATUSES } from '@/src/domains/schedule/utils/shiftGrouping';
 import { timeOffCoversLocalDate } from '@/src/domains/schedule/utils/timeOffOverlap';
+import { weekCoverSummary } from '@/src/domains/schedule/utils/weekCoverSummary';
 import {
   canViewParentSchedule,
   isParentEditorRole,
@@ -97,13 +95,12 @@ import {
   isShiftsRouteUnavailable,
   useShiftsRange,
 } from '@/src/hooks/queries/useShiftsRange';
-import { useShiftsRanges } from '@/src/hooks/queries/useShiftsRanges';
 import { useUserProfile } from '@/src/hooks/queries/useUserProfile';
 import { useWeekTimeEntries } from '@/src/hooks/queries/useWeekTimeEntries';
 import { useDeepLinkHousehold } from '@/src/hooks/useDeepLinkHousehold';
+import { localDateInZone } from '@/src/lib/localDate';
 import { wallClockToUtcIso } from '@/src/lib/wallClock';
 import { CALENDAR_VIEWS } from '@/src/store/calendarViewStore';
-import { parseDateOnlyLocal } from '@/src/utils/parseDateOnlyLocal';
 
 const MAX_WEEKS_BACK = 104;
 const MAX_WEEKS_FORWARD = MATERIALISATION_HORIZON_WEEKS;
@@ -163,15 +160,13 @@ export function ScheduleShiftsScreen({
     typeof params.localDate === 'string' && params.localDate.length > 0
       ? params.localDate
       : null;
-  // Week / Rhythm only (layout spec §7.2): the arrows page the one-week
-  // grid. The Agenda always anchors on the CURRENT week and moves by
-  // scrolling, so it reads offset 0 regardless.
+  // D-S2: the arrows page every view, the Agenda included.
   const [weekOffset, setWeekOffset] = useState(0);
   const isAgenda = calendarView === CALENDAR_VIEWS.AGENDA;
-  const anchorOffset = isAgenda ? 0 : weekOffset;
-  // Agenda week pages loaded before/after the current week.
-  const [agendaPages, setAgendaPages] = useState({ before: 0, after: 0 });
+  const anchorOffset = weekOffset;
   const [nowRequest, setNowRequest] = useState(0);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const elevation = useElevation();
   const agendaListRef = useRef<FlashListRef<AgendaItem> | null>(null);
   const [scrollToUncoveredKey, setScrollToUncoveredKey] = useState<
     string | null
@@ -240,14 +235,23 @@ export function ScheduleShiftsScreen({
     activeHousehold.householdId,
     currentWeekStartISO
   );
+  const clockInAtByShiftId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of weekTimeEntries.data ?? []) {
+      if (entry.status === 'running' && entry.shift_id) {
+        map.set(entry.shift_id, entry.clock_in_at ?? '');
+      }
+    }
+    return map;
+  }, [weekTimeEntries.data]);
   const runningShiftIds = useMemo(
+    () => new Set(clockInAtByShiftId.keys()),
+    [clockInAtByShiftId]
+  );
+  const clockInTimes = useMemo(
     () =>
-      new Set(
-        (weekTimeEntries.data ?? [])
-          .filter(e => e.status === 'running' && e.shift_id)
-          .map(e => e.shift_id as string)
-      ),
-    [weekTimeEntries.data]
+      new Map([...clockInAtByShiftId].filter(([, clockIn]) => clockIn !== '')),
+    [clockInAtByShiftId]
   );
   const timeOff = timeOffQuery.data ?? [];
 
@@ -287,13 +291,6 @@ export function ScheduleShiftsScreen({
   const showUnavailable = routeUnavailable;
 
   const shifts = shiftsQuery.data ?? [];
-  // The week-total anchor (docs/design/01-LAWS.md, "the highest-value addition on
-  // this screen") — same excludes-cancelled/declined rule AgendaView's
-  // per-day totals use, summed over the fetched week instead of one day.
-  const weekTotalMinutes = useMemo(
-    () => totalCoveringMinutes(shifts),
-    [shifts]
-  );
   const coveringShifts = useMemo(
     () => shifts.filter(shift => !RESOLVED_STATUSES.has(shift.status)),
     [shifts]
@@ -350,140 +347,71 @@ export function ScheduleShiftsScreen({
     ]
   );
 
-  // ---- Continuous Agenda: week pages around the anchor week ----
-  const extraPages = useMemo(() => {
-    const pages: { weekStart: string; from: string; to: string }[] = [];
-    for (let k = -agendaPages.before; k <= agendaPages.after; k++) {
-      if (k === 0) continue;
-      const pageStart = addWeeks(weekStartISO, k);
-      pages.push({
-        weekStart: pageStart,
-        from: wallClockToUtcIso(pageStart, '00:00', timeZone),
-        to: wallClockToUtcIso(addWeeks(pageStart, 1), '00:00', timeZone),
-      });
-    }
-    return pages;
-  }, [agendaPages.before, agendaPages.after, weekStartISO, timeZone]);
-  const activeExtraPages = isAgenda ? extraPages : [];
-  const extraQueries = useShiftsRanges(
-    activeHousehold.householdId,
-    activeExtraPages
+  // The C summary and day-strip dots. Not-booked is only the viewer's to
+  // know when she may see cover AND the care hours loaded — a failed read
+  // is "unknown", never "0h not booked" (Pattern B, NEED-COVERAGE §7).
+  const coverSummary = useMemo(
+    () =>
+      weekCoverSummary({
+        dates: weekDates,
+        shifts,
+        cover: coverInputsFailed ? NO_COVER : uncoveredWeek,
+        canViewCover: canViewCover && !coverInputsFailed,
+      }),
+    [weekDates, shifts, coverInputsFailed, uncoveredWeek, canViewCover]
   );
-  // The anchor week comes from `shiftsQuery`; the screen gates below only
-  // mount the Agenda once it has loaded, so it is always `ready` here.
-  const agendaWeeks: AgendaWeek[] = useMemo(() => {
-    const extra = activeExtraPages.map((page, i): AgendaWeek => {
-      const query = extraQueries[i];
-      return {
-        weekStart: page.weekStart,
-        dates: getWeekDates(page.weekStart),
-        // `data` decides, not `isLoading`: a query that hasn't run yet has
-        // neither, and must not render as a loaded, empty week.
-        status: query?.data ? 'ready' : query?.isError ? 'error' : 'loading',
-        onRetry: () => {
-          void query?.refetch();
-        },
-      };
-    });
-    return [
-      ...extra.filter(week => week.weekStart < weekStartISO),
-      { weekStart: weekStartISO, dates: weekDates, status: 'ready' },
-      ...extra.filter(week => week.weekStart > weekStartISO),
-    ];
-  }, [activeExtraPages, extraQueries, weekStartISO, weekDates]);
-  const agendaShifts = useMemo(() => {
-    const byId = new Map(shifts.map(shift => [shift.id, shift]));
-    for (const query of extraQueries) {
-      for (const shift of query.data ?? []) {
-        byId.set(shift.id, shift);
-      }
-    }
-    return [...byId.values()];
-  }, [shifts, extraQueries]);
-  const agendaCover = useMemo(() => {
-    if (!canViewCover || activeExtraPages.length === 0) {
-      return uncoveredWeek;
-    }
-    // ponytail: recomputes every loaded week on each page load — fine for
-    // the tens of weeks a reader scrolls; memoise per week if it ever shows.
-    return buildCoverDays({
-      dates: agendaWeeks
-        .filter(week => week.status === 'ready')
-        .flatMap(week => week.dates),
-      timeZone,
-      commitments: commitmentsQuery.data ?? [],
-      shifts: agendaShifts,
-      closures: closuresQuery.data ?? [],
-      pendingPattern,
-    });
-  }, [
-    canViewCover,
-    activeExtraPages.length,
-    uncoveredWeek,
-    agendaWeeks,
-    timeZone,
-    commitmentsQuery.data,
-    agendaShifts,
-    closuresQuery.data,
-    pendingPattern,
-  ]);
-  const firstPage = agendaWeeks[0];
-  const lastPage = agendaWeeks[agendaWeeks.length - 1];
-  const canLoadEarlier =
-    agendaPages.before < MAX_WEEKS_BACK && firstPage?.status === 'ready';
-  const canLoadLater =
-    agendaPages.after < MAX_WEEKS_FORWARD && lastPage?.status === 'ready';
-  const loadEarlier = useCallback(() => {
-    setAgendaPages(p => ({ ...p, before: p.before + 1 }));
-  }, []);
-  const loadLater = useCallback(() => {
-    setAgendaPages(p => ({ ...p, after: p.after + 1 }));
-  }, []);
+  const todayLocalDate = localDateInZone(timeZone);
 
   const focusUncoveredKey = useMemo(() => {
     if (!arrivalLocalDate || !focusUncovered) {
       return null;
     }
-    const first = agendaCover.byDay[arrivalLocalDate]?.[0];
+    const first = uncoveredWeek.byDay[arrivalLocalDate]?.[0];
     return first ? uncoveredKey(first) : null;
-  }, [arrivalLocalDate, focusUncovered, agendaCover.byDay]);
+  }, [arrivalLocalDate, focusUncovered, uncoveredWeek.byDay]);
 
+  // The landing applies ONCE per arrival: with paged weeks, re-applying it
+  // on every render would pin the reader to the gap's week and swallow the
+  // arrows (`setCalendarView` is a fresh function each render).
+  const landedOn = useRef<string | null>(null);
   useEffect(() => {
     if (!arrivalLocalDate || !focusUncovered) {
+      landedOn.current = null;
       return;
     }
+    if (landedOn.current === arrivalLocalDate) {
+      return;
+    }
+    landedOn.current = arrivalLocalDate;
+    // `localDate` is already a household calendar date: anchor it at UTC
+    // noon and resolve in UTC, so no device or household zone can shift it
+    // into the neighbouring week (it decides which week the Agenda shows).
     const targetWeekStart = getWeekStartISO(
-      parseDateOnlyLocal(arrivalLocalDate),
-      timeZone,
+      new Date(`${arrivalLocalDate}T12:00:00Z`),
+      'UTC',
       weekStartsOn
     );
     const offset = weeksBetween(currentWeekStartISO, targetWeekStart);
-    setWeekOffset(offset);
-    // The Agenda stays anchored on the current week; load out to the
-    // target week so its gap is in the list to jump to.
-    setAgendaPages(p =>
-      offset < -p.before
-        ? { ...p, before: Math.min(-offset, MAX_WEEKS_BACK) }
-        : offset > p.after
-          ? { ...p, after: Math.min(offset, MAX_WEEKS_FORWARD) }
-          : p
+    // Land on the gap's own week (within the same −104/+12 range).
+    setWeekOffset(
+      Math.max(-MAX_WEEKS_BACK, Math.min(MAX_WEEKS_FORWARD, offset))
     );
     if (calendarView !== CALENDAR_VIEWS.AGENDA) {
       setCalendarView(CALENDAR_VIEWS.AGENDA);
     }
-    if (focusUncoveredKey) {
-      setScrollToUncoveredKey(focusUncoveredKey);
-    }
   }, [
     arrivalLocalDate,
     focusUncovered,
-    timeZone,
     weekStartsOn,
     currentWeekStartISO,
     calendarView,
     setCalendarView,
-    focusUncoveredKey,
   ]);
+  useEffect(() => {
+    if (focusUncoveredKey) {
+      setScrollToUncoveredKey(focusUncoveredKey);
+    }
+  }, [focusUncoveredKey]);
 
   const weekHasAway = useMemo(
     () =>
@@ -548,15 +476,19 @@ export function ScheduleShiftsScreen({
   const isNannyVoice = onboarding.role === SETUP_ROLES.NANNY;
   const familyName =
     activeHousehold.household?.name ?? t('household:untitledDraft');
-  const heading = isNannyVoice
-    ? t('shifts.nannyHeading')
-    : t('shifts.parentHeading');
+  // "This week" only names the week on screen when it IS this week.
+  const heading =
+    isNannyVoice && weekOffset === 0
+      ? t('shifts.nannyHeading')
+      : t('shifts.parentHeading');
   // Rule H: the hero band carries at most H1 + one context line + one
   // anchor. `lead` IS that one context line — it names the carer and counts
   // the shifts, which is more than the generic `shifts.*Subtitle` ever said,
   // so the subtitle was dropped rather than stacked alongside it.
   const lead = isNannyVoice
-    ? t('lead.nanny', { count: coveringShifts.length })
+    ? t(weekOffset === 0 ? 'lead.nanny' : 'lead.nannyCount', {
+        count: coveringShifts.length,
+      })
     : perCarerLead !== null
       ? perCarerLead
       : nannyFirstName
@@ -607,6 +539,39 @@ export function ScheduleShiftsScreen({
     !showQueryError &&
     (activeHousehold.households?.length ?? 0) >= 2;
 
+  // D-S7: the C summary replaces the parent's one-carer lead; two or more
+  // carers keep their per-carer breakdown as a quiet line, and the nanny
+  // keeps her shift count. A past member keeps the read-only line.
+  const leadLine = onboarding.isPastMember
+    ? `${tCommon('readOnlyBadge')} · ${lead}`
+    : isNannyVoice
+      ? lead
+      : perCarerLead;
+  const factsReady =
+    !isLoading &&
+    !showUnavailable &&
+    !showQueryError &&
+    !onboarding.isPastMember;
+  const { confirmedMin, askedMin, notBookedMin } = coverSummary.week;
+  const summaryParts = [
+    confirmedMin > 0
+      ? t('summary.confirmed', { duration: formatDuration(confirmedMin) })
+      : null,
+    askedMin > 0
+      ? t('summary.asked', { duration: formatDuration(askedMin) })
+      : null,
+    notBookedMin !== null && notBookedMin > 0
+      ? t('summary.notBooked', { duration: formatDuration(notBookedMin) })
+      : null,
+  ].filter((part): part is string => part !== null);
+  const summaryText =
+    summaryParts.length > 0
+      ? summaryParts.join(' · ')
+      : t(canViewCover ? 'summary.nothingPlanned' : 'summary.noShifts');
+  const statusByDate = factsReady
+    ? new Map(coverSummary.days.map(day => [day.date, day.dayStatus]))
+    : null;
+
   // The header scrolls with the content — it is handed to whichever view is
   // on screen as its list header, not stacked frozen above it.
   const header = (
@@ -614,74 +579,33 @@ export function ScheduleShiftsScreen({
       style={{
         gap: 8,
         paddingHorizontal: SCREEN_CONTENT_STYLE.padding,
-        // The pinned bar above already carries the top inset.
         paddingTop: 8,
         paddingBottom: 8,
       }}
     >
-      {showBack ? (
-        <BackButton
-          testID="schedule-shifts-back"
-          onPress={() => router.back()}
-          label={tCommon('back')}
-        />
+      {/* The read-only reminder, layer 2 of the past-member design (see
+          `ScreenHeader`'s `readOnly` docs): the explanation lives once, on
+          Today's pinned card, and every other tab showing household data
+          carries this one line. */}
+      {leadLine ? (
+        <Small
+          testID={
+            onboarding.isPastMember
+              ? 'schedule-header-read-only'
+              : 'schedule-lead'
+          }
+          className="text-muted-strong"
+        >
+          {leadLine}
+        </Small>
       ) : null}
-      <View className="flex-row items-start justify-between gap-3">
-        <View className="flex-1 gap-1">
-          <H1>{heading}</H1>
-          {/* The read-only reminder, layer 2 of the past-member design (see
-              `ScreenHeader`'s `readOnly` docs): the explanation lives once,
-              on Today's pinned card, and every other tab showing household
-              data carries this one line. Hiding the write affordances alone
-              leaves nothing on screen saying WHY they are gone.
-              This band predates `ScreenHeader` and is still hand-rolled —
-              it stacks a figure and a per-carer note the band's one-anchor
-              cap does not hold as-is — so it reproduces `ScreenHeader`'s
-              exact `"Read-only · {context}"` line rather than importing it.
-              Fold this into `ScreenHeader` when the band is finally
-              converted; the testID swap mirrors it deliberately. */}
-          <Small
-            testID={
-              onboarding.isPastMember
-                ? 'schedule-header-read-only'
-                : 'schedule-lead'
-            }
-            className="text-muted-strong"
-          >
-            {onboarding.isPastMember
-              ? `${tCommon('readOnlyBadge')} · ${lead}`
-              : lead}
-          </Small>
-          {/* The week range is not repeated here — `WeekNavHeader` below
-              already owns and renders that exact string. */}
-          {/* Suppressed for a past member. "0h scheduled this week" is a
-              FACTUAL ASSERTION about a household she is no longer in, and it
-              is not even derived from a read the server served her — the
-              shifts query is membership-gated, so the zero comes from an
-              empty default, not from an answer. CLAUDE.md's rule about
-              ungated queries stating facts is exactly this shape. The
-              read-only line above already carries the honest version. */}
-          {onboarding.isPastMember ? null : (
-            <Figure28 testID="schedule-week-total" weight="semibold">
-              {t('shifts.weekTotal', {
-                duration: formatDuration(weekTotalMinutes),
-              })}
-            </Figure28>
-          )}
-          {!isNannyVoice && carerList.length > 1 ? (
-            <Small
-              testID="schedule-week-total-note"
-              className="text-muted-strong"
-            >
-              {t('shifts.weekTotalAllCarers')}
-            </Small>
-          ) : null}
-        </View>
-      </View>
-      {/* S11: a nanny had no pattern-level surface at all — this is the one
-          link into her read-only `NannyUsualWeekScreen` from her Schedule
-          tab root. Parent/helper reach the equivalent screen via
-          `SchedulePatternBanner` instead, so this is nanny-only. */}
+      {!isNannyVoice && carerList.length > 1 ? (
+        <Small testID="schedule-week-total-note" className="text-muted-strong">
+          {t('shifts.weekTotalAllCarers')}
+        </Small>
+      ) : null}
+      {/* S11: the nanny's one link into her read-only usual week. Parent /
+          helper reach theirs through the per-carer pattern rows. */}
       {isNannyVoice ? (
         <Button
           testID="schedule-shifts-usual-week-link"
@@ -713,75 +637,136 @@ export function ScheduleShiftsScreen({
       ) : null}
     </View>
   );
-  // Pinned above every scroller (and above the stacked header in the
-  // non-scrolling states). Layout spec §9: in the Agenda ONE row, in fixed
-  // order — switcher (flex-1) · Today · + · gear (~78pt). Week / Rhythm drop
-  // Today and add the week nav as row 2 (its label matches the one week on
-  // screen by construction). The Agenda has NO pinned week label — its
-  // in-list week dividers name the rows beside them. No gap count here
-  // either: Today's coverage surface counts gaps, and on this screen the
-  // amber cards are the count.
+  const navButton = (
+    testID: string,
+    label: string,
+    icon: typeof ChevronLeft,
+    disabled: boolean,
+    onPress: () => void
+  ) => (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      className="h-touch w-touch items-center justify-center rounded-full bg-card"
+      style={[elevation.row, disabled ? { opacity: 0.4 } : null]}
+    >
+      <Icon icon={icon} size={18} className="text-foreground" />
+    </Pressable>
+  );
+  // Pinned above every scroller and every state (Direction C): title row,
+  // week nav + summary, day strip. Paging needs the arrows even on an
+  // empty or failed week, so nothing below can hide them.
   const controlsBar = (
     <View
       testID="schedule-controls-bar"
       style={{
-        gap: 8,
+        gap: 12,
         paddingHorizontal: SCREEN_CONTENT_STYLE.padding,
         paddingTop: SCREEN_CONTENT_STYLE.padding,
         paddingBottom: 8,
       }}
     >
+      {showBack ? (
+        <BackButton
+          testID="schedule-shifts-back"
+          onPress={() => router.back()}
+          label={tCommon('back')}
+        />
+      ) : null}
       <View className="flex-row items-center gap-2">
-        <View className="flex-1">
-          <CalendarViewSwitcher
-            value={calendarView}
-            onChange={setCalendarView}
-          />
+        <View className="min-w-0 flex-1">
+          <H1>{heading}</H1>
+          <Body
+            testID="schedule-family-name"
+            weight="semibold"
+            numberOfLines={1}
+            className="text-primary"
+          >
+            {familyName}
+          </Body>
         </View>
-        {isAgenda ? (
-          // Always rendered (never toggled by scroll position), so the
-          // switcher never changes width mid-scroll.
+        {isAgenda || weekOffset !== 0 ? (
           <Button
             testID="schedule-jump-today"
             variant="ghost"
             size="sm"
-            onPress={() => setNowRequest(n => n + 1)}
+            onPress={() => {
+              setWeekOffset(0);
+              setNowRequest(n => n + 1);
+            }}
           >
             {t('shifts.jumpToday')}
           </Button>
         ) : null}
+        <Pressable
+          testID="schedule-more"
+          accessibilityRole="button"
+          accessibilityLabel={t('more.label')}
+          hitSlop={8}
+          onPress={() => setMoreOpen(true)}
+          className="h-touch w-touch items-center justify-center"
+        >
+          <Icon icon={MoreHorizontal} size={24} className="text-muted-strong" />
+        </Pressable>
         {canAddExtra ? (
-          // Icon-only: four items don't fit at 375pt with a text label. The
-          // full phrase is its accessible name.
           <Button
             testID="schedule-shifts-add-extra"
-            variant="secondary"
+            variant="default"
             size="icon"
+            className="rounded-full"
             accessibilityLabel={t('shifts.addExtra')}
             onPress={() =>
               router.push('/(private)/schedule/shifts/extra' as Href)
             }
           >
-            <Icon icon={Plus} size={20} className="text-foreground" />
+            <Icon icon={Plus} size={20} className="text-primary-foreground" />
           </Button>
         ) : null}
         {/* Tab-root only: the pushed variant has its own back button. */}
         {showBack ? null : <SettingsHeaderButton />}
       </View>
-      {isAgenda ? null : (
-        <WeekNavHeader
-          label={weekRangeLabel}
-          onPreviousWeek={handlePreviousWeek}
-          onNextWeek={handleNextWeek}
-          previousAccessibilityLabel={t('shifts.previousWeek')}
-          nextAccessibilityLabel={t('shifts.nextWeek')}
-          isPreviousDisabled={weekOffset <= -MAX_WEEKS_BACK}
-          isNextDisabled={weekOffset >= MAX_WEEKS_FORWARD}
-          previousTestID="schedule-week-prev"
-          nextTestID="schedule-week-next"
-          labelTestID="schedule-week-label"
-        />
-      )}
+      <View className="flex-row items-center justify-between gap-2">
+        {navButton(
+          'schedule-week-prev',
+          t('shifts.previousWeek'),
+          ChevronLeft,
+          weekOffset <= -MAX_WEEKS_BACK,
+          handlePreviousWeek
+        )}
+        <View className="min-w-0 flex-1 items-center">
+          <Body testID="schedule-week-label" weight="bold" tabular>
+            {weekRangeLabel}
+          </Body>
+          {/* Suppressed for a past member, and while the week loads or
+              fails: "0h confirmed" is a factual claim the screen has no
+              answer for yet (CLAUDE.md, ungated queries stating facts). */}
+          {factsReady ? (
+            <Small
+              testID="schedule-week-total"
+              tabular
+              className="text-muted-foreground"
+            >
+              {summaryText}
+            </Small>
+          ) : null}
+        </View>
+        {navButton(
+          'schedule-week-next',
+          t('shifts.nextWeek'),
+          ChevronRight,
+          weekOffset >= MAX_WEEKS_FORWARD,
+          handleNextWeek
+        )}
+      </View>
+      <ScheduleDayStrip
+        dates={weekDates}
+        statusByDate={statusByDate}
+        todayLocalDate={todayLocalDate}
+      />
     </View>
   );
   // Agenda's FlashList has no horizontal padding of its own; the two
@@ -881,17 +866,14 @@ export function ScheduleShiftsScreen({
       {showContent && calendarView === CALENDAR_VIEWS.AGENDA ? (
         <AgendaView
           listRef={agendaListRef}
-          shifts={agendaShifts}
-          weeks={agendaWeeks}
-          heroWeekStart={weekStartISO}
-          onLoadEarlier={canLoadEarlier ? loadEarlier : undefined}
-          onLoadLater={canLoadLater ? loadLater : undefined}
+          shifts={shifts}
+          weekDates={weekDates}
           displayTimeZone={timeZone}
           timeOff={timeOff}
           householdTimeZone={timeZone}
           householdId={activeHousehold.householdId}
-          uncoveredByDay={canViewCover ? agendaCover.byDay : undefined}
-          awaitingByDay={canViewCover ? agendaCover.awaitingByDay : undefined}
+          uncoveredByDay={canViewCover ? uncoveredWeek.byDay : undefined}
+          awaitingByDay={canViewCover ? uncoveredWeek.awaitingByDay : undefined}
           showUncoveredActions={canEditCover}
           focusUncoveredKey={scrollToUncoveredKey ?? focusUncoveredKey}
           nowRequest={nowRequest}
@@ -899,6 +881,15 @@ export function ScheduleShiftsScreen({
           pendingPattern={pendingPattern}
           listHeader={header}
           runningShiftIds={runningShiftIds}
+          clockInAtByShiftId={clockInTimes}
+          onShowNextWeek={
+            weekOffset < MAX_WEEKS_FORWARD ? handleNextWeek : undefined
+          }
+          emptyDaysLabel={
+            canViewCover && !coverInputsFailed
+              ? t('agenda.noCarePlanned')
+              : t('agenda.noShifts')
+          }
         />
       ) : null}
 
@@ -923,6 +914,15 @@ export function ScheduleShiftsScreen({
           listHeader={gutterlessHeader}
         />
       ) : null}
+      <ScheduleMoreSheet
+        visible={moreOpen}
+        onDismiss={() => setMoreOpen(false)}
+        calendarView={calendarView}
+        onChangeView={setCalendarView}
+        showCoverExplainer={
+          showContent && canEditCover && uncoveredWeek.totalCount > 0
+        }
+      />
     </View>
   );
 }

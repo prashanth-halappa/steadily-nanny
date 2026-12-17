@@ -10,12 +10,14 @@ import { join } from 'node:path';
 
 const viewPath = join(__dirname, '../components/AgendaView.tsx');
 const shiftRowPath = join(__dirname, '../components/ShiftRow.tsx');
+const moreSheetPath = join(__dirname, '../components/ScheduleMoreSheet.tsx');
 const enSchedulePath = join(
   __dirname,
   '../../../i18n/locales/en/schedule.json'
 );
 let viewSource: string;
 let agendaSource: string;
+let moreSheetSource: string;
 let enSchedule: Record<string, Record<string, unknown>>;
 
 beforeAll(async () => {
@@ -24,6 +26,7 @@ beforeAll(async () => {
   // assertions still look at the row's markers (parent-cover mute, etc.)
   // — concatenate so those keep passing after the extraction.
   viewSource = `${agendaSource}\n${await Bun.file(shiftRowPath).text()}`;
+  moreSheetSource = await Bun.file(moreSheetPath).text();
   enSchedule = JSON.parse(await Bun.file(enSchedulePath).text());
 });
 
@@ -56,8 +59,9 @@ describe('AgendaView source', () => {
     expect(viewSource).toContain('colors.surfaceAttention');
     expect(viewSource).toContain('elevation.cardProminent');
     expect(viewSource).toContain('useCreateParentCover');
-    expect(viewSource).toContain('cover.askToCover');
-    expect(viewSource).toContain('cover.hoursWrong');
+    expect(viewSource).toContain('cover.askToCoverShort');
+    // The explainer + "Change our care hours" moved to the header ⋯ (D-S6).
+    expect(moreSheetSource).toContain('cover.hoursWrong');
   });
 
   // B1 — the earliest window in the visible week (`isPrimary`) only keeps
@@ -71,14 +75,12 @@ describe('AgendaView source', () => {
       'isPrimary && Date.parse(window.startsAt) - nowMs < 72 * 3600_000'
     );
     expect(agendaSource).toContain(
-      'isLoud ? elevation.cardProminent : elevation.row'
+      'isLoud ? elevation.cardProminent : undefined'
     );
     expect(agendaSource).toContain(
       'backgroundColor: isLoud ? colors.surfaceAttention : colors.card'
     );
-    expect(agendaSource).not.toContain(
-      'isPrimary ? elevation.cardProminent : elevation.row'
-    );
+    expect(agendaSource).not.toContain('isPrimary ? elevation.cardProminent');
     expect(agendaSource).not.toContain(
       'backgroundColor: isPrimary ? colors.surfaceAttention : colors.card'
     );
@@ -87,52 +89,45 @@ describe('AgendaView source', () => {
   // B1 — the alarm iconography (brand/AlertCircle) is reserved for the loud
   // row; every quiet row gets the neutral schedule/HelpCircle chip instead,
   // so five gaps in a week stop reading as five alarms.
-  it('B1: quiet rows swap the alarm chip for a neutral question chip', () => {
+  it('Direction C: every gap row is a dashed amber outline; a deep-link focus turns it solid', () => {
     expect(agendaSource).toContain(
-      "import { AlertCircle, HelpCircle, Plane } from 'lucide-react-native';"
+      "borderStyle: highlighted ? 'solid' : 'dashed'"
     );
-    expect(agendaSource).toContain("tone={isLoud ? 'brand' : 'schedule'}");
-    expect(agendaSource).toContain('icon={isLoud ? AlertCircle : HelpCircle}');
+    expect(agendaSource).toContain(
+      'borderColor: highlighted ? colors.warningStrong : colors.warning'
+    );
   });
 
   // B2 — the quiet-row layout: ask + cover as two equal secondary choices
   // side by side, settings demoted to a self-start ghost link rather than a
   // third full-width action.
-  it('B2: quiet rows put ask + cover side by side and demote the settings link', () => {
+  it('B2: both tiers put ask + cover side by side; the loud tier fills Ask', () => {
     expect(agendaSource).toContain('flex-row gap-2');
-    expect(agendaSource).toMatch(
-      /isLoud \? \([\s\S]*\) : \([\s\S]*flex-row gap-2/
+    expect(agendaSource).toContain(
+      "variant={isLoud ? undefined : 'secondary'}"
     );
-    expect(agendaSource).toContain('className="self-start"');
+    expect(agendaSource).toContain("variant={isLoud ? 'secondary' : 'ghost'}");
   });
 
   // Quiet side-by-side ask buttons are half-width; the long cover.ask* keys
   // truncate mid-time ("…6:0("). Short keys omit the range — the H4 above
   // already states child + window. Loud keeps the long keys (room + useful).
-  it('quiet ask uses the short cover keys; loud ask keeps the long ones', () => {
+  it('both tiers use the short ask keys — the gutter already states the window', () => {
     expect(enSchedule.cover?.askSomeoneToCoverShort).toBe('Ask a nanny');
     expect(enSchedule.cover?.askToCoverShort).toBe('Ask {{carerName}}');
-    // Loud branch: long keys only (askLabel / cover.askToCover|askSomeoneToCover).
-    expect(agendaSource).toMatch(
-      /isLoud \? \([\s\S]*?label=\{askLabel\}[\s\S]*?\) : \([\s\S]*?label=\{askLabelQuiet\}/
-    );
-    expect(agendaSource).toContain("t('cover.askToCoverShort'");
-    expect(agendaSource).toContain("t('cover.askSomeoneToCoverShort'");
-    expect(agendaSource).toContain("t('cover.askToCover'");
-    expect(agendaSource).toContain("t('cover.askSomeoneToCover'");
-    // Same named-carer condition for both long and short pairs.
-    expect(agendaSource).toMatch(
-      /carerFirstName\s*\?\s*t\('cover\.askToCover'/
-    );
     expect(agendaSource).toMatch(
       /carerFirstName\s*\?\s*t\('cover\.askToCoverShort'/
     );
+    expect(agendaSource).toContain("t('cover.askSomeoneToCoverShort'");
+    expect(agendaSource).not.toContain("t('cover.askToCover'");
+    expect(agendaSource).not.toContain("t('cover.askSomeoneToCover'");
   });
 
   // B3 — the reframe from alarm to question. Values only; the keys are
   // unchanged (`cover.rowPill` etc. above stay in the source).
   it('B3: the row pill, cause line and action labels read as a question, not an accusation', () => {
-    expect(enSchedule.cover?.rowPill).toBe('Not booked yet');
+    // Direction C status words: Confirmed / Asked / Not booked.
+    expect(enSchedule.cover?.rowPill).toBe('Not booked');
     expect(
       (enSchedule.cover?.cause as Record<string, string> | undefined)
         ?.nothingScheduled
@@ -159,9 +154,10 @@ describe('AgendaView source', () => {
     expect(agendaSource).toContain(
       `schedule-uncovered-cover-\${key}-recipient`
     );
-    expect(agendaSource).toContain("t('cover.explainer')");
-    expect(agendaSource).toContain('schedule-uncovered-explainer');
-    expect(agendaSource).toContain('schedule-uncovered-hours-explainer');
+    // The one explainer rides the header ⋯ sheet now (D-S6).
+    expect(moreSheetSource).toContain("t('cover.explainer')");
+    expect(moreSheetSource).toContain('schedule-uncovered-explainer');
+    expect(moreSheetSource).toContain('schedule-uncovered-hours-explainer');
     expect(enSchedule.cover?.explainer).toBe(
       "You set these as care hours, and nobody's booked yet. Asking opens a request, and nothing is sent until you send it. Covering it yourself tells no one unless the card says who."
     );
@@ -199,8 +195,10 @@ describe('AgendaView source', () => {
   });
 
   it('REGRESSION: the uncovered pill is `uncovered`, never `pending` — that pill means "waiting on a reply", not "unattended" (StatusPill doc comment)', () => {
+    // Direction C: "Not booked" is the gap row's title on a dashed amber
+    // outline (no separate pill); it is never painted as a pending pill.
     expect(agendaSource).toContain(
-      '<StatusPill variant="uncovered" label={t(\'cover.rowPill\')} />'
+      "{awaiting ? careNeeded : t('cover.rowPill')}"
     );
     expect(agendaSource).not.toContain(
       'variant="pending" label={t(\'cover.rowPill\')}'
@@ -208,13 +206,11 @@ describe('AgendaView source', () => {
   });
 
   it('the "hours wrong" action is a ghost Button, not a bare Pressable (SchedulePatternBanner.tsx:222-234)', () => {
-    // The one hours action (in the explainer) is a ghost Button. The file may
-    // import Pressable now — the awaiting row is a whole-row press target —
-    // but never as a bare `<Pressable>` wrapping coloured text.
-    expect(agendaSource).toMatch(
+    // It lives in the header ⋯ sheet now (D-S6).
+    expect(moreSheetSource).toMatch(
       /<Button\s+testID="schedule-uncovered-hours-explainer"\s+variant="ghost"/
     );
-    expect(agendaSource).not.toContain('<Pressable');
+    expect(moreSheetSource).not.toContain('<Pressable');
   });
 
   it('REGRESSION: the 3px accent bar and its ROW_RADIUS constant are retired (docs/design/01-LAWS.md) — the pending pill alone carries the message', () => {
@@ -247,7 +243,9 @@ describe('AgendaView source', () => {
     expect(viewSource).toMatch(
       /const formattedEnd = formatShiftTime\(window\.endsAt/
     );
-    expect(viewSource).toContain('`${formattedStart}–${formattedEnd}`');
+    expect(viewSource).toMatch(
+      /<TimeGutter[\s\S]*?start=\{formattedStart\}[\s\S]*?end=\{formattedEnd\}/
+    );
     expect(viewSource).not.toMatch(
       /start:\s*utcIsoToWallClockHHMM[\s\S]{0,80}askToCover/
     );

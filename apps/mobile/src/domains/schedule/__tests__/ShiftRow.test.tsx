@@ -9,6 +9,7 @@
 import { beforeAll, describe, expect, it, mock } from 'bun:test';
 import type { Shift } from '@steadily-nanny/shared-types/schemas/shift.schema';
 import { fireEvent, render } from '@testing-library/react-native';
+import { View } from 'react-native';
 import { formatShiftTime } from '@/src/domains/schedule/utils/shiftGrouping';
 import { serializeTree } from '@/src/test-utils';
 
@@ -113,8 +114,10 @@ describe('ShiftRow', () => {
         runningShiftIds={new Set(['live-1'])}
       />
     );
+    // Direction C: the live row keeps its Confirmed pill; the apricot bar
+    // (same testID the LiveDot had) is what says "on the clock".
     expect(liveRender.getByTestId('schedule-shift-live-live-1')).toBeTruthy();
-    expect(liveRender.queryByTestId('schedule-shift-status-live-1')).toBeNull();
+    expect(liveRender.getByTestId('schedule-shift-status-live-1')).toBeTruthy();
     liveRender.unmount();
 
     // Not running: a confirmed row carries its Confirmed pill.
@@ -286,9 +289,11 @@ describe('ShiftRow', () => {
 
     const line = getByTestId('schedule-shift-line-cover-1');
     expect(line.props.numberOfLines).toBe(1);
-    expect(line.props.children).toBe(
-      `${formatShiftTime(shift.starts_at, TZ)} – ${formatShiftTime(shift.ends_at, TZ)} · cover.parentCoveringRow`
-    );
+    // The times moved into the left gutter (Direction C).
+    expect(line.props.children).toBe('cover.parentCoveringRow');
+    const gutter = serializeTree(getByTestId('schedule-shift-gutter-cover-1'));
+    expect(gutter).toContain(formatShiftTime(shift.starts_at, TZ));
+    expect(gutter).toContain(formatShiftTime(shift.ends_at, TZ));
     // One child: a colour dot, named for screen readers — not a chip line.
     const dot = getByTestId('schedule-shift-child-child-1');
     expect(dot.props.accessibilityLabel).toBe('Nia');
@@ -317,5 +322,117 @@ describe('ShiftRow', () => {
     );
     expect(queryByTestId('schedule-shift-children-cover-2')).toBeNull();
     expect(queryByTestId('schedule-shift-child-child-1')).toBeNull();
+  });
+
+  describe('Direction C row layout', () => {
+    it('puts start and end in a left time gutter, outside the card', () => {
+      const shift = makeShift({ id: 'g-1', status: 'confirmed' });
+      const { getByTestId } = render(
+        <ShiftRow {...defaultProps} shift={shift} />
+      );
+      const gutter = serializeTree(getByTestId('schedule-shift-gutter-g-1'));
+      expect(gutter).toContain(formatShiftTime(shift.starts_at, TZ));
+      expect(gutter).toContain(formatShiftTime(shift.ends_at, TZ));
+    });
+
+    it('titles the card "carer · duration" when the carer is named', () => {
+      const { getByTestId } = render(
+        <ShiftRow
+          {...defaultProps}
+          shift={makeShift({ id: 't-1', status: 'confirmed' })}
+          carerName="Andrea"
+        />
+      );
+      expect(getByTestId('schedule-shift-title-t-1').props.children).toBe(
+        'Andrea · 8h'
+      );
+    });
+
+    it('titles the card with the duration alone when no carer is named', () => {
+      const { getByTestId } = render(
+        <ShiftRow
+          {...defaultProps}
+          shift={makeShift({ id: 't-2', status: 'confirmed' })}
+        />
+      );
+      expect(getByTestId('schedule-shift-title-t-2').props.children).toBe('8h');
+    });
+
+    it('strikes the gutter times through on a cancelled row', () => {
+      const { getByTestId } = render(
+        <ShiftRow
+          {...defaultProps}
+          shift={makeShift({ id: 'x-1', status: 'cancelled' })}
+        />
+      );
+      expect(serializeTree(getByTestId('schedule-shift-gutter-x-1'))).toContain(
+        'line-through'
+      );
+    });
+
+    it('a live row says who it is with now and when the clock started', () => {
+      const live = makeShift({
+        id: 'live-2',
+        status: 'confirmed',
+        starts_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        ends_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      });
+      const clockIn = new Date(Date.now() - 55 * 60 * 1000).toISOString();
+      const { getByTestId } = render(
+        <ShiftRow
+          {...defaultProps}
+          shift={live}
+          carerName="Andrea"
+          assignedChildren={[{ id: 'c1', name: 'Nia', colour: null }]}
+          runningShiftIds={new Set(['live-2'])}
+          clockedInAt={clockIn}
+        />
+      );
+      expect(getByTestId('schedule-shift-title-live-2').props.children).toBe(
+        'Andrea · shift.liveWith'
+      );
+      expect(
+        String(getByTestId('schedule-shift-clocked-in-live-2').props.children)
+      ).toContain('shift.clockedInAt');
+    });
+
+    it('no clock-in time, no "clocked in at" line (never invented)', () => {
+      const live = makeShift({
+        id: 'live-3',
+        status: 'confirmed',
+        starts_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        ends_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      });
+      const { queryByTestId } = render(
+        <ShiftRow
+          {...defaultProps}
+          shift={live}
+          runningShiftIds={new Set(['live-3'])}
+        />
+      );
+      expect(queryByTestId('schedule-shift-clocked-in-live-3')).toBeNull();
+    });
+
+    it('an outstanding ask shows its reply-by line and keeps Change/Withdraw behind ⋯', () => {
+      const ask = makeShift({
+        id: 'ask-1',
+        kind: 'extra',
+        status: 'pending',
+        cover_ask_expires_at: '2026-08-02T16:52:00.000Z',
+      } as Partial<Shift>);
+      const { getByTestId, queryByTestId } = render(
+        <ShiftRow
+          {...defaultProps}
+          shift={ask}
+          pendingAskActions={<View testID="ask-actions" />}
+        />
+      );
+      expect(
+        String(getByTestId('schedule-shift-reply-by-ask-1').props.children)
+      ).toContain('shift.replyBy');
+      expect(queryByTestId('ask-actions')).toBeNull();
+      fireEvent.press(getByTestId('schedule-shift-ask-more-ask-1'));
+      expect(getByTestId('ask-actions')).toBeTruthy();
+    });
   });
 });

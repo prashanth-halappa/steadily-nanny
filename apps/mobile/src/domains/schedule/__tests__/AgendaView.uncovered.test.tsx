@@ -206,9 +206,14 @@ describe('AgendaView uncovered row copy', () => {
       `schedule-uncovered-ask-${uncoveredKey(window)}`
     );
     const label = String(button.props.children.props.children);
-    expect(label).toContain('Maria');
-    expect(label).toContain(formattedStart);
-    expect(label).not.toContain('{{start}}');
+    // Direction C: the short "Ask Maria" — the window's start rides in the
+    // gutter beside the card, interpolated, never a literal {{start}}.
+    expect(label).toBe('Ask Maria');
+    const gutter = within(
+      getByTestId(`schedule-uncovered-${uncoveredKey(window)}-gutter`)
+    );
+    expect(gutter.getByText(formattedStart)).toBeTruthy();
+    expect(label).not.toContain('{{');
   });
 
   it('askSomeoneToCover interpolates start and end — never literal {{start}}', () => {
@@ -229,10 +234,12 @@ describe('AgendaView uncovered row copy', () => {
       `schedule-uncovered-ask-${uncoveredKey(window)}`
     );
     const label = String(button.props.children.props.children);
-    expect(label).toContain(formattedStart);
-    expect(label).toContain(formattedEnd);
-    expect(label).not.toContain('{{start}}');
-    expect(label).not.toContain('{{end}}');
+    expect(label).toBe(getNested(scheduleEn, 'cover.askSomeoneToCoverShort'));
+    const gutter = within(
+      getByTestId(`schedule-uncovered-${uncoveredKey(window)}-gutter`)
+    );
+    expect(gutter.getByText(formattedStart)).toBeTruthy();
+    expect(gutter.getByText(formattedEnd)).toBeTruthy();
   });
 
   it('a single nameless nanny falls through to the generic copy, not "Ask A"', () => {
@@ -242,23 +249,17 @@ describe('AgendaView uncovered row copy', () => {
       ...nannyMember(NANNY_ID, 'ignored'),
       display_name_override: null,
     };
-    const { getByTestId, window, formattedStart, formattedEnd } =
-      renderUncoveredRow({
-        carers: [nameless],
-        members: [nameless],
-        shifts: [makeShift()],
-      });
+    const { getByTestId, window } = renderUncoveredRow({
+      carers: [nameless],
+      members: [nameless],
+      shifts: [makeShift()],
+    });
 
     const button = getByTestId(
       `schedule-uncovered-ask-${uncoveredKey(window)}`
     );
     const label = String(button.props.children.props.children);
-    expect(label).toBe(
-      interpolate(getNested(scheduleEn, 'cover.askSomeoneToCover'), {
-        start: formattedStart,
-        end: formattedEnd,
-      })
-    );
+    expect(label).toBe(getNested(scheduleEn, 'cover.askSomeoneToCoverShort'));
     expect(label).not.toContain('Ask A ');
   });
 
@@ -291,8 +292,10 @@ describe('AgendaView uncovered row copy', () => {
         shifts: [makeShift()],
       });
 
-    const row = getByTestId(`schedule-uncovered-${uncoveredKey(window)}`);
-    const meta = String(row.props.children[0].props.children[1].props.children);
+    const meta = String(
+      getByTestId(`schedule-uncovered-${uncoveredKey(window)}-cause`).props
+        .children
+    );
     expect(meta).toContain('Maria Lopez');
     expect(meta).toContain(formattedStart);
     expect(meta).toContain(formattedEnd);
@@ -306,8 +309,10 @@ describe('AgendaView uncovered row copy', () => {
       shifts: [makeShift({ carer_id: 'unknown-carer-id' })],
     });
 
-    const row = getByTestId(`schedule-uncovered-${uncoveredKey(window)}`);
-    const meta = String(row.props.children[0].props.children[1].props.children);
+    const meta = String(
+      getByTestId(`schedule-uncovered-${uncoveredKey(window)}-cause`).props
+        .children
+    );
     expect(meta).toContain('A shift was cancelled');
     expect(meta).not.toContain('undefined');
     expect(meta).not.toContain('Someone');
@@ -321,12 +326,17 @@ describe('AgendaView uncovered row hours', () => {
     const { getByTestId, window, formattedStart, formattedEnd } =
       renderUncoveredRow({ carers: [], members: [], shifts: [] });
 
+    // Direction C: "Care needed for Mia · 4h" with the real start and end
+    // in the gutter beside it.
     const row = within(
       getByTestId(`schedule-uncovered-${uncoveredKey(window)}`)
     );
-    expect(
-      row.getByText(`Mia · ${formattedStart}–${formattedEnd}`)
-    ).toBeTruthy();
+    expect(row.getByText('Care needed for Mia · 4h')).toBeTruthy();
+    const gutter = within(
+      getByTestId(`schedule-uncovered-${uncoveredKey(window)}-gutter`)
+    );
+    expect(gutter.getByText(formattedStart)).toBeTruthy();
+    expect(gutter.getByText(formattedEnd)).toBeTruthy();
     expect(row.queryByText(/all day/)).toBeNull();
   });
 });
