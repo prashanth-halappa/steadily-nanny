@@ -21,10 +21,7 @@
 
 import type { FlashListRef } from '@shopify/flash-list';
 import { MATERIALISATION_HORIZON_WEEKS } from '@steadily-nanny/shared-types';
-import type { HouseholdClosure } from '@steadily-nanny/shared-types/schemas/availability.schema';
-import type { ChildCommitment } from '@steadily-nanny/shared-types/schemas/child.schema';
 import type { SchedulePattern } from '@steadily-nanny/shared-types/schemas/schedule.schema';
-import type { Shift } from '@steadily-nanny/shared-types/schemas/shift.schema';
 import { uncoveredKey } from '@steadily-nanny/shared-types/uncoveredCare';
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { Plus } from 'lucide-react-native';
@@ -66,19 +63,16 @@ import { CrossFamilyRhythmView } from '@/src/domains/schedule/components/CrossFa
 import { WeekRibbonView } from '@/src/domains/schedule/components/WeekRibbonView';
 import { useHouseholdCarers } from '@/src/domains/schedule/hooks/useHouseholdCarers';
 import { carerDayBreakdown } from '@/src/domains/schedule/utils/carerDayBreakdown';
+import {
+  buildCoverDays,
+  NO_COVER,
+} from '@/src/domains/schedule/utils/coverDays';
 import { resolveCarerName } from '@/src/domains/schedule/utils/memberDisplayName';
 import {
   RESOLVED_STATUSES,
   totalCoveringMinutes,
 } from '@/src/domains/schedule/utils/shiftGrouping';
 import { timeOffCoversLocalDate } from '@/src/domains/schedule/utils/timeOffOverlap';
-import {
-  type AwaitingPattern,
-  splitAwaiting,
-  type UncoveredWindowDisplay,
-  withCauses,
-} from '@/src/domains/schedule/utils/uncoveredDisplay';
-import { computeUncoveredWeek } from '@/src/domains/schedule/utils/uncoveredWeek';
 import {
   canViewParentSchedule,
   isParentEditorRole,
@@ -113,68 +107,6 @@ import { parseDateOnlyLocal } from '@/src/utils/parseDateOnlyLocal';
 
 const MAX_WEEKS_BACK = 104;
 const MAX_WEEKS_FORWARD = MATERIALISATION_HORIZON_WEEKS;
-
-type CoverDays = {
-  byDay: Record<string, UncoveredWindowDisplay[]>;
-  awaitingByDay: Record<string, UncoveredWindowDisplay[]>;
-  totalCount: number;
-  awaitingCount: number;
-};
-
-const NO_COVER: CoverDays = {
-  byDay: {},
-  awaitingByDay: {},
-  totalCount: 0,
-  awaitingCount: 0,
-};
-
-/**
- * `byDay`/`totalCount` are the UNBOOKED pieces only — the summary count,
- * first-gap jump and empty-state fold all speak about those. The slices a
- * pending ask covers drop out (a partial ask leaves its edges unbooked);
- * pending-PATTERN slices go to `awaitingByDay` and render as Pending, while
- * a pending SHIFT's slice is shown by the shift itself. Display only: the
- * server alarm still counts the whole window (S1).
- */
-function buildCoverDays(args: {
-  dates: readonly string[];
-  timeZone: string;
-  commitments: readonly ChildCommitment[];
-  shifts: readonly Shift[];
-  closures: readonly HouseholdClosure[];
-  pendingPattern: AwaitingPattern | null;
-}): CoverDays {
-  const shifts = [...args.shifts];
-  const raw = computeUncoveredWeek({
-    weekDates: args.dates,
-    timezone: args.timeZone,
-    commitments: args.commitments,
-    shifts,
-    closures: args.closures,
-  });
-  const result: CoverDays = {
-    byDay: {},
-    awaitingByDay: {},
-    totalCount: 0,
-    awaitingCount: 0,
-  };
-  for (const [date, windows] of Object.entries(raw.byDay)) {
-    const { unbooked, awaiting } = splitAwaiting({
-      windows,
-      localDate: date,
-      timezone: args.timeZone,
-      commitments: args.commitments,
-      shifts: shifts.filter(shift => shift.local_date === date),
-      closures: args.closures,
-      pendingPattern: args.pendingPattern,
-    });
-    result.byDay[date] = withCauses(unbooked, shifts);
-    result.awaitingByDay[date] = withCauses(awaiting, shifts);
-    result.totalCount += unbooked.length;
-    result.awaitingCount += awaiting.length;
-  }
-  return result;
-}
 
 type ScheduleShiftsScreenProps = {
   /** When false, omits the back affordance (Schedule tab root). */
