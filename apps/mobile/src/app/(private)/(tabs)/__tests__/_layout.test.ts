@@ -33,10 +33,21 @@ describe('TabsLayout', () => {
     expect(layoutSource).not.toContain('tab-settings');
   });
 
-  // docs/design/00-FOUNDATIONS.md §8.5 — no badge dot on any tab. The count
-  // lives in the Inbox screen's own lead line, where it can be read.
-  it('never puts a badge on a tab', () => {
-    expect(layoutSource).not.toContain('tabBarBadge');
+  // docs/design/00-FOUNDATIONS.md §8.5 (Direction C) — ONE badge, on the
+  // Inbox tab only, and it is the "On you" count: the same number as the
+  // Inbox's On you segment and Today's card. Hidden while loading, on error
+  // and at 0 — a count is a fact and is never stated on no evidence.
+  it('badges only the Inbox tab, with the On-you count, hidden on loading/error/0', () => {
+    expect(layoutSource).toContain('useInboxOnYouCount');
+    expect(layoutSource.match(/tabBarBadge:/g)?.length).toBe(1);
+    const inboxScreen = layoutSource.slice(
+      layoutSource.indexOf('name="inbox"')
+    );
+    expect(inboxScreen).toContain('tabBarBadge:');
+    // `undefined` hides the badge: never 0, never a stale number.
+    expect(layoutSource).toMatch(
+      /tabBarBadge:\s*onYouCount\s*\?\s*onYouCount\s*:\s*undefined/
+    );
   });
 
   it('does not hide the Schedule tab via href: null (role fork lives in schedule.tsx)', () => {
@@ -70,7 +81,9 @@ describe('TabsLayout', () => {
     const es = await tabs('es');
     expect(en.inbox).toBe('Inbox');
     expect(en.hours).toBe('Hours & pay');
-    expect(es.inbox).toBe('Bandeja de entrada');
+    // "Bandeja de entrada" truncates at 11px in a four-tab bar; the screen
+    // title keeps the full phrase.
+    expect(es.inbox).toBe('Bandeja');
     expect(es.hours).toBe('Horas y pago');
   });
 });

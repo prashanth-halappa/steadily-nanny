@@ -58,6 +58,9 @@
 import {
   CARER_TIME_OFF_STATUSES,
   type CarerTimeOffKind,
+  HOUSEHOLD_MEMBER_STATUSES,
+  HOUSEHOLD_ROLES,
+  HOUSEHOLD_STATES,
   TERMS_PROPOSAL_STATUSES,
   type TermsProposalDirection,
 } from '@steadily-nanny/shared-types';
@@ -119,6 +122,35 @@ export type InboxTimesheetInput = {
    * exact; add one if the figure is ever disputed.
    */
   updated_at?: string;
+  /** Direction C Done v1 — when the week was approved. */
+  approved_at?: string | null;
+  /** Phase 0 — the week's gross on the household list. null/absent → no
+   * amount is rendered anywhere (docs/11-MONEY.md). */
+  earnings_summary?: { gross_minor: number; currency: string } | null;
+};
+
+/** A week's gross, carried only when the list had one. */
+export type InboxEarnings = { grossMinor: number; currency: string };
+
+/**
+ * Direction C (D18) — one of the viewer's households, as the
+ * "who to call if they can't reach you" prompt needs it. Same predicate as
+ * Today's `EmergencyContactPromptCard`, evaluated per household with the
+ * viewer's OWN role in that household (a parent in one family can be a
+ * nanny in another).
+ */
+export type InboxEmergencyContactInput = {
+  household_id: string;
+  household_name: string | null;
+  state: string | undefined;
+  emergency_contact_name: string | null | undefined;
+  /** The viewer's role in THIS household, from its roster. */
+  viewer_role: string | null;
+  viewer_status: string | null;
+  /** The first active nanny/helper's name, or null when there is none. */
+  carer_display_name: string | null;
+  /** Today's "Not now" (`todayCardDismissalStore`) — one dismissal, both surfaces. */
+  dismissed: boolean;
 };
 
 export type InboxShiftInput = {
@@ -258,6 +290,7 @@ export type InboxItem =
       /** Present when the week names a carer the parent can recognise. */
       personName?: string;
       personColour?: string;
+      earnings?: InboxEarnings;
     }
   | {
       kind: 'stale_submitted_week';
@@ -266,6 +299,7 @@ export type InboxItem =
       weekStart: string;
       daysAgo: number;
       totalMinutes: number;
+      earnings?: InboxEarnings;
     }
   | {
       kind: 'pending_shift';
@@ -375,7 +409,102 @@ export type InboxItem =
       /** `personal` or `sick` — the copy forks on it, exactly as both
        * existing time-off pushes already do. */
       timeOffKind: CarerTimeOffKind;
+    }
+  | {
+      // Direction C (D16) — parent-side: a cover ask the family sent that the
+      // carer has not answered. Waits on her, so it is an on_them row.
+      kind: 'cover_ask_sent';
+      id: string;
+      householdId: string;
+      carerId: string;
+      /** Null when the roster cannot name her. */
+      carerDisplayName: string | null;
+      localDate: string;
+      startsAt: string;
+      endsAt: string;
+      createdAt: string;
+      coverAskExpiresAt: string | null;
+    }
+  | {
+      // Direction C (D16) — nanny-side: her own submitted week, not yet
+      // stale, waiting on the family's approval.
+      kind: 'submitted_week_waiting';
+      id: string;
+      householdId: string;
+      weekStart: string;
+      totalMinutes: number | null;
+      earnings?: InboxEarnings;
+    }
+  | {
+      // Direction C (D18) — parent-side, per household.
+      kind: 'emergency_contact_missing';
+      id: string;
+      householdId: string;
+      householdName: string | null;
+      carerDisplayName: string;
+    }
+  | {
+      // Done v1 (D17) — an approved week, last 14 days.
+      kind: 'approved_week';
+      id: string;
+      householdId: string;
+      weekStart: string;
+      approvedAt: string;
+      totalMinutes: number;
+      carerDisplayName: string | null;
+      earnings?: InboxEarnings;
+    }
+  | {
+      // Done v1 (D17) — terms agreed, last 14 days.
+      kind: 'terms_agreed';
+      id: string;
+      householdId: string;
+      carerId: string;
+      carerDisplayName: string;
+      personName?: string;
+      agreedAt: string;
+      direction: TermsProposalDirection;
     };
+
+export type InboxBucket = 'on_you' | 'on_them' | 'done';
+
+/**
+ * Direction C's three segments. Rank still orders rows INSIDE a bucket.
+ * `cross_family_clash` stays on_you (it is about her own shift);
+ * `stale_submitted_week` moves to on_them — it waits on the family (D16).
+ * One count everywhere: the tab badge, Today's card and the Inbox "On you"
+ * segment are all `bucketOf(item) === 'on_you'`.
+ */
+export function bucketOf(item: InboxItem): InboxBucket {
+  switch (item.kind) {
+    case 'terms_proposal_sent':
+    case 'cover_ask_sent':
+    case 'submitted_week_waiting':
+    case 'stale_submitted_week':
+      return 'on_them';
+    case 'approved_week':
+    case 'terms_agreed':
+      return 'done';
+    default:
+      return 'on_you';
+  }
+}
+
+/**
+ * Who an on_them row waits on, for the "Waiting on {name}" heading: a
+ * carer's name, or `null` for "the family" (and for a carer the roster
+ * cannot name). Only meaningful for on_them items.
+ */
+export function counterpartOf(item: InboxItem): string | null {
+  switch (item.kind) {
+    case 'cover_ask_sent':
+      return item.carerDisplayName;
+    case 'terms_proposal_sent':
+      return item.direction === 'parent' ? item.carerDisplayName : null;
+    default:
+      return null;
+  }
+}
 
 /** Who a row is about, when it names someone. Colour only when the source
  * actually has one — PersonAvatar hashes the name otherwise. */
@@ -401,11 +530,18 @@ export function personOf(item: InboxItem): InboxPerson | undefined {
     case 'submitted_week':
     case 'terms_proposal':
     case 'terms_proposal_sent':
-    case 'terms_proposal_declined': {
+    case 'terms_proposal_declined':
+    case 'terms_agreed': {
       const name = item.personName ?? item.carerDisplayName;
       if (!name) return undefined;
-      return item.personColour ? { name, colour: item.personColour } : { name };
+      return 'personColour' in item && item.personColour
+        ? { name, colour: item.personColour }
+        : { name };
     }
+    case 'cover_ask_sent':
+      return item.carerDisplayName
+        ? { name: item.carerDisplayName }
+        : undefined;
     default:
       return undefined;
   }
@@ -428,6 +564,24 @@ function daysBetween(fromISO: string, toISO: string): number {
   };
   return Math.round((utcMs(toISO) - utcMs(fromISO)) / 86_400_000);
 }
+
+/** Spread-in earnings: absent (not `undefined`) when the list had none, so
+ * nothing downstream can mistake a missing figure for a zero. */
+function earningsOf(sheet: InboxTimesheetInput): { earnings?: InboxEarnings } {
+  return sheet.earnings_summary
+    ? {
+        earnings: {
+          grossMinor: sheet.earnings_summary.gross_minor,
+          currency: sheet.earnings_summary.currency,
+        },
+      }
+    : {};
+}
+
+const PARENT_ROLES: readonly string[] = [
+  HOUSEHOLD_ROLES.OWNER,
+  HOUSEHOLD_ROLES.PARENT,
+];
 
 export function buildInboxItems(input: {
   role: SetupRole | null;
@@ -462,6 +616,11 @@ export function buildInboxItems(input: {
   /** When true, the viewer is a removed member — nanny inbox kinds that
    * require an active membership (e.g. `terms_ack`) are suppressed. */
   isPastMember?: boolean;
+  /** Direction C — every parent household's shifts over the glance window
+   * (`cover_ask_sent`). Parent/owner only. */
+  householdShifts?: readonly InboxShiftInput[];
+  /** Direction C (D18) — one row per household the viewer belongs to. */
+  emergencyContacts?: readonly InboxEmergencyContactInput[];
 }): InboxItem[] {
   const me = input.currentUserId ?? null;
   const nowMs = input.nowISO ? Date.parse(input.nowISO) : Date.now();
@@ -534,6 +693,7 @@ export function buildInboxItems(input: {
         ...(sheet.carer_display_name
           ? { personName: sheet.carer_display_name }
           : {}),
+        ...earningsOf(sheet),
       });
     }
   }
@@ -544,22 +704,83 @@ export function buildInboxItems(input: {
   for (const sheet of input.timesheets) {
     if (sheet.status !== 'submitted') continue;
     if (!me || sheet.carer_id !== me) continue;
-    // No submission date or no hours means no item — never one with a blank
-    // or zero figure in place of a fact we do not have.
-    if (!sheet.updated_at || sheet.total_minutes == null) continue;
+    // No submission date or no hours means no STALE item — never one with a
+    // blank or zero figure in place of a fact we do not have. Such a week is
+    // still hers and still waiting, so it falls through to
+    // `submitted_week_waiting` below (Direction C): exactly one of the two.
     const todayISO = input.todayISOFor
       ? input.todayISOFor(sheet.household_id)
       : input.todayISO;
-    const daysAgo = daysBetween(sheet.updated_at, todayISO);
-    if (daysAgo <= STALE_SUBMITTED_DAYS) continue;
+    const daysAgo =
+      sheet.updated_at && sheet.total_minutes != null
+        ? daysBetween(sheet.updated_at, todayISO)
+        : null;
+    if (daysAgo != null && daysAgo > STALE_SUBMITTED_DAYS) {
+      items.push({
+        kind: 'stale_submitted_week',
+        id: sheet.id,
+        householdId: sheet.household_id,
+        weekStart: sheet.week_start,
+        daysAgo,
+        totalMinutes: sheet.total_minutes ?? 0,
+        ...earningsOf(sheet),
+      });
+      continue;
+    }
     items.push({
-      kind: 'stale_submitted_week',
+      kind: 'submitted_week_waiting',
       id: sheet.id,
       householdId: sheet.household_id,
       weekStart: sheet.week_start,
-      daysAgo,
-      totalMinutes: sheet.total_minutes,
+      totalMinutes: sheet.total_minutes ?? null,
+      ...earningsOf(sheet),
     });
+  }
+
+  // Direction C (D16) — the parent's side of a cover ask: the family asked,
+  // the carer has not answered. Parent/owner only (B5: a helper sends no
+  // asks); a shift with no carer is "not booked", a different fact owned by
+  // need coverage (docs/12-NEED-COVERAGE.md), and one already started is
+  // history.
+  if (isParentEditorRole(input.role)) {
+    for (const shift of input.householdShifts ?? []) {
+      if (shift.status !== 'pending' || !shift.carer_id) continue;
+      if (Date.parse(shift.starts_at) <= nowMs) continue;
+      const member = membersByUserId.get(shift.carer_id);
+      items.push({
+        kind: 'cover_ask_sent',
+        id: shift.id,
+        householdId: shift.household_id,
+        carerId: shift.carer_id,
+        carerDisplayName: member ? resolveCarerName(member, '') || null : null,
+        localDate: shift.local_date,
+        startsAt: shift.starts_at,
+        endsAt: shift.ends_at,
+        createdAt: shift.created_at,
+        coverAskExpiresAt: shift.cover_ask_expires_at ?? null,
+      });
+    }
+  }
+
+  // Direction C (D18) — Today's EmergencyContactPromptCard predicate, per
+  // household, gated on the viewer's OWN role there. Shares the card's
+  // dismissal, so "Not now" on Today clears it here too.
+  if (!input.isPastMember) {
+    for (const row of input.emergencyContacts ?? []) {
+      if (!row.viewer_role || !PARENT_ROLES.includes(row.viewer_role)) continue;
+      if (row.viewer_status !== HOUSEHOLD_MEMBER_STATUSES.ACTIVE) continue;
+      if (row.state !== HOUSEHOLD_STATES.LIVE) continue;
+      if (row.emergency_contact_name || row.carer_display_name === null)
+        continue;
+      if (row.dismissed) continue;
+      items.push({
+        kind: 'emergency_contact_missing',
+        id: row.household_id,
+        householdId: row.household_id,
+        householdName: row.household_name,
+        carerDisplayName: row.carer_display_name,
+      });
+    }
   }
 
   // §2.2/§2.3a — B5: the role check is explicit, not left to the carer_id
@@ -792,11 +1013,22 @@ function sortKey(item: InboxItem, nowMs: number): number {
     case 'submitted_week':
       return 6;
     case 'stale_submitted_week':
+    case 'submitted_week_waiting':
       return 7;
     case 'reimbursement_owed':
       return 8;
     case 'terms_ack':
       return 9;
+    // Reference material, not an obligation — the card's own doc. Below
+    // every answerable row.
+    case 'emergency_contact_missing':
+      return 9.5;
+    case 'cover_ask_sent':
+      return 10;
+    // Done kinds never share a list with the rest; ranked for exhaustiveness.
+    case 'approved_week':
+    case 'terms_agreed':
+      return 12;
     // Last. Every other row is waiting on the VIEWER; this one is waiting on
     // somebody else, so it must never push an answerable item down the list.
     case 'terms_proposal_sent':
@@ -812,6 +1044,7 @@ function sortKey(item: InboxItem, nowMs: number): number {
 function sortDateFor(item: InboxItem): string | null {
   switch (item.kind) {
     case 'pending_shift':
+    case 'cover_ask_sent':
     case 'cross_family_clash':
     // D77 — the day the absence begins: the soonest one first, since that
     // is the one there is least time to re-plan around.
@@ -822,8 +1055,15 @@ function sortDateFor(item: InboxItem): string | null {
     case 'queried_week':
     case 'submitted_week':
     case 'stale_submitted_week':
+    case 'submitted_week_waiting':
     case 'reimbursement_owed':
       return item.weekStart;
+    case 'emergency_contact_missing':
+      return null;
+    case 'approved_week':
+      return item.approvedAt;
+    case 'terms_agreed':
+      return item.agreedAt;
     // The day it was sent — the oldest unanswered proposal first, which is
     // the one that has been blocking longest.
     case 'terms_proposal':
@@ -849,4 +1089,69 @@ function compareItems(a: InboxItem, b: InboxItem, nowMs: number): number {
   const dateB = sortDateFor(b);
   if (dateA && dateB) return Date.parse(dateA) - Date.parse(dateB);
   return 0;
+}
+
+/** Done v1's window (D17) — the same 14 days stale weeks are measured by. */
+const DONE_WINDOW_MS = 14 * 86_400_000;
+
+/**
+ * Direction C's "Recently done", client-only v1 (D17): approved weeks and
+ * agreed terms from the last 14 days, newest first. There is no activity
+ * endpoint, so confirmed shifts are not here yet.
+ *
+ * Privacy (D-21, LEAKCANARY): a parent sees her household's weeks and
+ * terms; a nanny or helper only her OWN — never another carer's week or
+ * negotiation in the same household. A helper agrees no terms.
+ */
+export function buildDoneItems(input: {
+  role: SetupRole | null;
+  currentUserId: string | null | undefined;
+  nowISO?: string;
+  timesheets: readonly InboxTimesheetInput[];
+  termsProposals?: readonly InboxTermsProposalInput[];
+}): InboxItem[] {
+  const me = input.currentUserId ?? null;
+  const nowMs = input.nowISO ? Date.parse(input.nowISO) : Date.now();
+  const isParent = isParentEditorRole(input.role);
+  const recent = (at: string | null | undefined): at is string =>
+    !!at && nowMs - Date.parse(at) <= DONE_WINDOW_MS;
+  const done: InboxItem[] = [];
+
+  for (const sheet of input.timesheets) {
+    if (sheet.status !== 'approved' || !recent(sheet.approved_at)) continue;
+    if (!isParent && (!me || sheet.carer_id !== me)) continue;
+    done.push({
+      kind: 'approved_week',
+      id: sheet.id,
+      householdId: sheet.household_id,
+      weekStart: sheet.week_start,
+      approvedAt: sheet.approved_at,
+      totalMinutes: sheet.total_minutes ?? 0,
+      carerDisplayName: sheet.carer_display_name ?? null,
+      ...earningsOf(sheet),
+    });
+  }
+
+  for (const proposal of input.termsProposals ?? []) {
+    if (proposal.status !== TERMS_PROPOSAL_STATUSES.ACCEPTED) continue;
+    if (!recent(proposal.responded_at)) continue;
+    if (!isParent) {
+      if (input.role !== SETUP_ROLES.NANNY) continue;
+      if (!me || proposal.carer_id !== me) continue;
+    }
+    done.push({
+      kind: 'terms_agreed',
+      id: proposal.id,
+      householdId: proposal.household_id,
+      carerId: proposal.carer_id,
+      carerDisplayName: proposal.carer_display_name,
+      personName: proposal.carer_display_name,
+      agreedAt: proposal.responded_at,
+      direction: proposal.direction,
+    });
+  }
+
+  // Newest first — ISO 8601 UTC sorts lexically as chronologically.
+  const at = (item: InboxItem) => sortDateFor(item) ?? '';
+  return done.sort((a, b) => (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
 }

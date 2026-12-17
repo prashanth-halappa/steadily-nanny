@@ -96,7 +96,18 @@ describe('useInboxItems source', () => {
     // (not once per household, which `households.map` over a shifts fetch
     // would be — the exact anti-pattern this file guards against elsewhere).
     expect(hookSource).toContain('useMeShifts');
-    expect(hookSource).not.toMatch(/households\.map\([^)]*[Ss]hift/);
+    // Direction C's ONE exception: `cover_ask_sent` needs the household's
+    // shifts (me/shifts is "my shifts" only), so a parent — and only a
+    // parent — reads one range per household, like timesheets. Never for
+    // pending_shift, never for a carer.
+    const withoutParentRead = hookSource.replace(
+      /const householdShiftQueries = useQueries\(\{[\s\S]*?\n {2}\}\);/,
+      ''
+    );
+    expect(withoutParentRead).not.toMatch(/households\.map\([^)]*[Ss]hift/);
+    expect(hookSource).toMatch(
+      /householdShiftQueries = useQueries\(\{[\s\S]*?isParentEditorRole\(role\)[\s\S]*?\}\);/
+    );
   });
 
   it('exposes an error channel with refetch — failures must not collapse to []', () => {

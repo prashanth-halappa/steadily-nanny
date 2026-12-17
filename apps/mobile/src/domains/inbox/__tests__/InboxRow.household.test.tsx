@@ -25,6 +25,7 @@ beforeAll(async () => {
   mock.module('@/src/domains/inbox/utils/inboxItemCopy', () => ({
     titleForItem: () => 'title',
     subtitleForItem: () => 'subtitle',
+    actionLabelForItem: () => 'action',
   }));
 
   InboxRow = (await import('../components/InboxRow')).InboxRow;

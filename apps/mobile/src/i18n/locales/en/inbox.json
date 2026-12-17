@@ -41,12 +41,15 @@
       "title": "Week of {{week}} submitted — review and approve",
       "subtitle": "{{hours}} · Submitted by {{carer}}.",
       "subtitleFallback": "{{hours}} · Tap to review this week's hours.",
-      "cta": "Approve week"
+      "cta": "Approve week",
+      "subtitleWithAmount": "{{hours}} · {{amount}} · Submitted by {{carer}}.",
+      "subtitleFallbackWithAmount": "{{hours}} · {{amount}} · Tap to review this week's hours."
     },
     "staleSubmittedWeek": {
       "title": "Week of {{week}} — submitted {{days}} days ago, not approved",
       "subtitle": "{{hours}} · With the family",
-      "cta": "Open the week"
+      "cta": "Open the week",
+      "subtitleWithAmount": "{{hours}} · {{amount}} · With the family"
     },
     "pendingShift": {
       "title": "Can you cover {{date}}, {{start}} – {{end}}?",
@@ -104,6 +107,37 @@
       "subtitle": "Anything booked in that window still shows as covered.",
       "carerFallback": "Your nanny",
       "cta": "Open Time off"
+    },
+    "coverAskSent": {
+      "title": "Asked {{name}} to cover {{date}}, {{start}} – {{end}}",
+      "subtitle": "Asked {{askedDate}} · Answer by {{deadlineDate}}, {{deadlineTime}}",
+      "subtitleNoDeadline": "Asked {{askedDate}}",
+      "subtitleExpired": "Asked {{askedDate}} · Was due {{deadlineDate}}, {{deadlineTime}}",
+      "carerFallback": "Your nanny",
+      "cta": "Open the shift"
+    },
+    "submittedWeekWaiting": {
+      "title": "Week of {{week}} sent to the family",
+      "subtitle": "{{hours}} · Waiting for approval",
+      "subtitleWithAmount": "{{hours}} · {{amount}} · Waiting for approval",
+      "subtitleNoHours": "Waiting for approval",
+      "cta": "Open the week"
+    },
+    "emergencyContactMissing": {
+      "title": "Who should {{name}} call if they can't reach you?",
+      "subtitle": "One more number for {{household}} — a partner, a grandparent, a neighbour.",
+      "cta": "Add their number"
+    },
+    "approvedWeek": {
+      "title": "Week of {{week}} approved",
+      "subtitle": "{{hours}} · Approved {{date}}",
+      "subtitleWithAmount": "{{hours}} · {{amount}} · Approved {{date}}",
+      "cta": "Open the week"
+    },
+    "termsAgreed": {
+      "title": "Pay terms agreed",
+      "subtitle": "{{carer}} · Agreed {{date}}",
+      "cta": "See the terms"
     }
   },
   "pendingOfferCard": {
@@ -140,6 +174,35 @@
     "terms_ack": "Terms",
     "reimbursement_owed": "Reimbursement",
     "cross_family_clash": "Overlapping shift",
-    "carer_time_off": "Time off"
-  }
+    "carer_time_off": "Time off",
+    "cover_ask_sent": "Cover ask",
+    "submitted_week_waiting": "Week sent",
+    "emergency_contact_missing": "Contacts",
+    "approved_week": "Approved week",
+    "terms_agreed": "Terms"
+  },
+  "actions": {
+    "review": "Review",
+    "respond": "Respond",
+    "reply": "Reply",
+    "open": "Open",
+    "view": "View",
+    "add": "Add"
+  },
+  "segments": {
+    "onYou": "On you",
+    "onThem": "On {{name}}",
+    "onFamily": "On the family",
+    "onOthers": "On others",
+    "done": "Done",
+    "withCount": "{{label}} · {{count}}"
+  },
+  "sections": {
+    "onThem": "Waiting on {{name}}",
+    "onFamily": "Waiting on the family",
+    "onOthers": "Waiting on others",
+    "done": "Recently done"
+  },
+  "emptyOnThem": "Nothing is waiting on anyone else.",
+  "emptyDone": "Nothing approved or agreed in the last two weeks."
 }

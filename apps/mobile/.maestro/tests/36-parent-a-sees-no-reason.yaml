@@ -119,6 +119,17 @@ tags:
     id: 'inbox-screen'
 - assertNotVisible: 'LEAKCANARY'
 - takeScreenshot: ${OUT}/36-b6-inbox-no-leak
+# Direction C — the default "On you" segment is not the only view: the
+# "Waiting on …" and "Done" segments read data the old list never itemised
+# (cover asks, approved weeks, agreed terms), so each is swept too.
+- tapOn:
+    id: 'inbox-segment-on-them'
+- assertNotVisible: 'LEAKCANARY'
+- takeScreenshot: ${OUT}/36-b6b-inbox-waiting-no-leak
+- tapOn:
+    id: 'inbox-segment-done'
+- assertNotVisible: 'LEAKCANARY'
+- takeScreenshot: ${OUT}/36-b6c-inbox-done-no-leak
 
 # === B7: carer availability (settings) — no leak ============================
 # `CarerAvailabilityScreen` reads only the carer's OWN availability windows

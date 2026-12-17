@@ -498,8 +498,9 @@ describe('buildInboxItems', () => {
           changeRequests: [],
           patterns: [],
           timesheets: [{ ...staleSheet, updated_at: '2026-08-04T18:00:00Z' }],
-        })
-      ).toEqual([]);
+        }).map(i => i.kind)
+        // Direction C: still hers and still waiting — on_them, not stale.
+      ).toEqual(['submitted_week_waiting']);
     });
 
     it('is the carer’s item only — the parent’s copy of this fact is submitted_week', () => {
@@ -528,9 +529,10 @@ describe('buildInboxItems', () => {
       ).toEqual([]);
     });
 
-    // Never an item with a blank or zero figure — the same discipline the
-    // money rules apply to an unknown total.
-    it('produces no item when the row carries no submission date or no hours', () => {
+    // Never a STALE item with a blank or zero figure — the same discipline
+    // the money rules apply to an unknown total. Direction C: the week is
+    // still hers and still waiting, so it reads as submitted_week_waiting.
+    it('produces no stale item when the row carries no submission date or no hours', () => {
       const base = {
         role: SETUP_ROLES.NANNY,
         currentUserId: ME,
@@ -543,14 +545,22 @@ describe('buildInboxItems', () => {
         buildInboxItems({
           ...base,
           timesheets: [{ ...staleSheet, updated_at: undefined }],
-        })
-      ).toEqual([]);
+        }).map(i => i.kind)
+      ).toEqual(['submitted_week_waiting']);
       expect(
         buildInboxItems({
           ...base,
           timesheets: [{ ...staleSheet, total_minutes: undefined }],
         })
-      ).toEqual([]);
+      ).toEqual([
+        {
+          kind: 'submitted_week_waiting',
+          id: 'ts-stale',
+          householdId: 'hh-1',
+          weekStart: '2026-08-04',
+          totalMinutes: null,
+        },
+      ]);
     });
 
     // The two items are the same week seen by two people, and neither
@@ -570,6 +580,8 @@ describe('buildInboxItems', () => {
     });
   });
 
+  // Direction C: her own week reads back as submitted_week_waiting (on_them),
+  // never as the parent's "review and approve" row.
   it('never surfaces submitted weeks to carer/helper viewers', () => {
     const timesheets = [
       {
@@ -592,8 +604,8 @@ describe('buildInboxItems', () => {
           changeRequests: [],
           patterns: [],
           timesheets,
-        })
-      ).toEqual([]);
+        }).map(i => i.kind)
+      ).toEqual(['submitted_week_waiting']);
     }
   });
 });

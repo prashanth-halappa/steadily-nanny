@@ -510,9 +510,17 @@ carries (`components/ui/settings-header-button.tsx`), because it is visited
 monthly while the shared record between a family and its carer is visited
 daily.
 
-**No badge dot on any tab** — the count lives in the Inbox screen's own lead
-line, where it says what it is instead of only that there is one, and a
-second unread affordance is how a calm app stops being calm.
+**One count badge, on the Inbox tab only (Direction C, owner decision
+2026-12).** It shows the **"On you" count** — `useInboxOnYouCount()`
+(`src/domains/inbox/hooks/useInboxOnYouCount.ts`), the same number as the
+Inbox's "On you" segment and Today's `NeedsAttentionCard`, so the three can
+never disagree. It is **hidden while the inbox is loading, on error, and at
+0** — a count is a fact, and an ungated one is a fact stated on no evidence.
+It counts only what waits on the reader (`bucketOf(item) === 'on_you'`):
+never what waits on somebody else, never Done. No other tab carries a badge,
+and no badge is ever a bare dot — it is always a number that says how many.
+Tab labels: "Today", "Schedule", "Hours & pay", "Inbox" (es: "Bandeja" — "Bandeja
+de entrada" truncates at 11px in a four-tab bar; the screen title keeps it).
 
 ### 8.6 Shape primitives — week/day chrome
 
@@ -613,7 +621,7 @@ Every one of these is gated by `useReducedMotion()`.
 - No apricot outside register 3 (§3.3).
 - No `className` on any Reanimated `Animated.View` (§7).
 - No literal hex in a `className` — every colour ships as a CSS var.
-- No badge dot anywhere — no tab carries one (§8.5), and no card introduces a second unread affordance.
+- No badge dot anywhere. The one badge is the Inbox tab's "On you" count (§8.5) — a number, hidden on loading/error/0 — and no card introduces a second unread affordance.
 
 ---
 

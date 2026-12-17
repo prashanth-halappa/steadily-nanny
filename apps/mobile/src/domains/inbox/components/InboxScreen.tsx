@@ -6,12 +6,19 @@
  * awaiting a parent's review. Deep-links into existing screens; no new
  * detail routes. Query failures surface ErrorState + retry — never the
  * empty-success copy.
+ *
+ * Direction C (Hybrid-Inbox): three segments split by `bucketOf` — On you
+ * (default), Waiting on {name | the family | others}, Done (client-only v1).
+ * Loading, error and the past-member refusal sit ABOVE the segments, never
+ * behind one. Still cross-household: with more than one household, rows
+ * group under family headings and keep their household overline.
  */
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { illustrations } from '@/assets/illustrations';
-import { SCREEN_CONTENT_STYLE } from '@/lib/design-tokens';
+import { SCREEN_CONTENT_STYLE, useThemeColors } from '@/lib/design-tokens';
 import { usePullToRefresh } from '@/lib/layout/usePullToRefresh';
 import { useTabBarScrollPadding } from '@/lib/layout/useTabBarScrollPadding';
 import { ErrorState } from '@/src/components/custom/ErrorState';
@@ -21,9 +28,16 @@ import { EmptyState } from '@/src/components/ui/empty-state';
 import { LoadingIndicator } from '@/src/components/ui/loading-indicator';
 import { ScreenHeader } from '@/src/components/ui/screen-header';
 import { SettingsHeaderButton } from '@/src/components/ui/settings-header-button';
-import { Body } from '@/src/components/ui/typography';
+import { Body, DayGroup, Small } from '@/src/components/ui/typography';
+import { EmergencyContactSheet } from '@/src/domains/household/components/EmergencyContactSheet';
 import { useInboxItems } from '@/src/domains/inbox/hooks/useInboxItems';
-import { householdIdOf } from '@/src/domains/inbox/utils/buildInboxItems';
+import {
+  bucketOf,
+  counterpartOf,
+  householdIdOf,
+  type InboxBucket,
+  type InboxItem,
+} from '@/src/domains/inbox/utils/buildInboxItems';
 import { hrefForItem } from '@/src/domains/inbox/utils/inboxItemCopy';
 import { useActiveHousehold } from '@/src/hooks/queries/useActiveHousehold';
 import { useHouseholdLookup } from '@/src/hooks/queries/useHouseholdById';
@@ -38,12 +52,44 @@ const CONTENT_STYLE = {
   paddingHorizontal: SCREEN_CONTENT_STYLE.padding,
 } as const;
 
+const SEGMENT_ID: Record<InboxBucket, string> = {
+  on_you: 'on-you',
+  on_them: 'on-them',
+  done: 'done',
+};
+
+type EmergencyItem = Extract<InboxItem, { kind: 'emergency_contact_missing' }>;
+
+/** Rows in list order, grouped by household — first appearance decides the
+ * group order, so the family with the most urgent row leads. */
+function groupByHousehold(
+  rows: readonly InboxItem[]
+): { householdId: string | undefined; rows: InboxItem[] }[] {
+  const groups: { householdId: string | undefined; rows: InboxItem[] }[] = [];
+  for (const row of rows) {
+    const householdId = householdIdOf(row);
+    const group = groups.find(g => g.householdId === householdId);
+    if (group) group.rows.push(row);
+    else groups.push({ householdId, rows: [row] });
+  }
+  return groups;
+}
+
 export function InboxScreen() {
   const { t } = useTranslation('inbox');
   const router = useRouter();
+  const colors = useThemeColors();
   const { households, pastHouseholds } = useActiveHousehold();
   const { timeZoneFor, nameFor } = useHouseholdLookup();
-  const { items, isLoading, isError, refetch } = useInboxItems();
+  const {
+    items,
+    doneItems = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useInboxItems();
+  const [segment, setSegment] = useState<InboxBucket>('on_you');
+  const [sheetHouseholdId, setSheetHouseholdId] = useState<string | null>(null);
   // Layer 2 of the past-member design (see `ScreenHeader`'s `readOnly` docs):
   // the explanation lives once on Today's pinned card, and every other tab
   // showing household data carries the one-line reminder. Sourced from the
@@ -61,6 +107,62 @@ export function InboxScreen() {
   // would otherwise make identical rows look like a glitch (P8).
   const showHouseholdOnKind = households.length + pastHouseholds.length > 1;
 
+  const onYouItems = items.filter(item => bucketOf(item) === 'on_you');
+  const onThemItems = items.filter(item => bucketOf(item) === 'on_them');
+  const shown =
+    segment === 'on_you'
+      ? onYouItems
+      : segment === 'on_them'
+        ? onThemItems
+        : doneItems;
+
+  // "Waiting on Andrea" only when everything waiting waits on the same one
+  // person; "the family" when it all waits on the family; else "others".
+  const counterparts = [...new Set(onThemItems.map(counterpartOf))];
+  // Literal keys on purpose — locale-key-resolution only sees literal t()s.
+  const only = counterparts.length === 1 ? counterparts[0] : undefined;
+  const waitingSegment =
+    only === undefined
+      ? t('segments.onOthers')
+      : only
+        ? t('segments.onThem', { name: only })
+        : t('segments.onFamily');
+  const waitingSection =
+    only === undefined
+      ? t('sections.onOthers')
+      : only
+        ? t('sections.onThem', { name: only })
+        : t('sections.onFamily');
+
+  const segmentLabel = (bucket: InboxBucket): string => {
+    if (bucket === 'done') return t('segments.done');
+    const label = bucket === 'on_you' ? t('segments.onYou') : waitingSegment;
+    const count = bucket === 'on_you' ? onYouItems.length : onThemItems.length;
+    return count > 0 ? t('segments.withCount', { label, count }) : label;
+  };
+
+  // D18 — the missing-number row opens the shared sheet in place.
+  const emergencyItems = items.filter(
+    (item): item is EmergencyItem => item.kind === 'emergency_contact_missing'
+  );
+  const sheetItem =
+    emergencyItems.find(item => item.householdId === sheetHouseholdId) ??
+    emergencyItems[0];
+
+  const pressItem = (item: InboxItem) => {
+    if (item.kind === 'emergency_contact_missing') {
+      setSheetHouseholdId(item.householdId);
+      return;
+    }
+    router.push(hrefForItem(item));
+  };
+
+  const contextLine = !showHouseholdOnKind
+    ? (households[0]?.name ?? undefined)
+    : items.length > 0
+      ? t('screenSubtitle')
+      : undefined;
+
   return (
     <ScrollView
       testID="inbox-screen"
@@ -76,7 +178,7 @@ export function InboxScreen() {
           readOnly={isPastMember}
           testID="inbox-header"
           title={t('screenTitle')}
-          contextLine={items.length > 0 ? t('screenSubtitle') : undefined}
+          contextLine={contextLine}
           trailingAction={<SettingsHeaderButton />}
         />
 
@@ -111,53 +213,139 @@ export function InboxScreen() {
             title={t('timeOff:pastMember.title')}
             description={t('timeOff:pastMember.description')}
           />
-        ) : items.length === 0 ? (
-          <View
-            testID="inbox-empty"
-            className="flex-1 justify-center pb-12"
-            style={CONTENT_STYLE}
-          >
-            <EmptyState
-              variant="inline"
-              image={illustrations.emptyInbox}
-              title={t('emptyTitle')}
-              description={t('emptyBody')}
-            />
-          </View>
         ) : (
-          <View testID="inbox-list" className="gap-3" style={CONTENT_STYLE}>
-            <Body testID="inbox-lead" className="text-muted-foreground">
-              {t('lead', { count: items.length })}
-            </Body>
-            {/* The group card owns the lift via Card's internal useElevation;
-                rows stay flat inside it per Rule D. */}
-            <Card className="overflow-hidden p-0">
-              {items.map((item, index) => {
-                const householdId = householdIdOf(item);
+          <View className="flex-1 gap-4" style={CONTENT_STYLE}>
+            <View
+              testID="inbox-segments"
+              accessibilityRole="tablist"
+              className="flex-row rounded-chip p-1"
+              style={{ backgroundColor: colors.chip.plum }}
+            >
+              {(['on_you', 'on_them', 'done'] as const).map(bucket => {
+                const selected = bucket === segment;
                 return (
-                  <InboxRow
-                    key={`${item.kind}-${item.id}`}
-                    item={item}
-                    isFirst={index === 0}
-                    // Deliberately cross-household (module doc) — each row
-                    // formats in ITS OWN household's zone, never a single one
-                    // applied to the whole list.
-                    timeZone={timeZoneFor(householdId)}
-                    // `change_request` has no household id — keep the plain
-                    // kind label even for a multi-household viewer.
-                    householdName={
-                      showHouseholdOnKind && householdId !== undefined
-                        ? nameFor(householdId)
-                        : undefined
+                  <Pressable
+                    key={bucket}
+                    testID={`inbox-segment-${SEGMENT_ID[bucket]}`}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    onPress={() => setSegment(bucket)}
+                    className={
+                      selected
+                        ? 'flex-1 items-center justify-center rounded-chip bg-card px-1'
+                        : 'flex-1 items-center justify-center rounded-chip px-1'
                     }
-                    onPress={() => router.push(hrefForItem(item))}
-                  />
+                    style={{ minHeight: 36 }}
+                  >
+                    <Small
+                      weight={selected ? 'bold' : 'semibold'}
+                      numberOfLines={1}
+                      className={
+                        selected ? 'text-foreground' : 'text-muted-foreground'
+                      }
+                    >
+                      {segmentLabel(bucket)}
+                    </Small>
+                  </Pressable>
                 );
               })}
-            </Card>
+            </View>
+
+            {shown.length === 0 ? (
+              segment === 'on_you' ? (
+                <View
+                  testID="inbox-empty"
+                  className="flex-1 justify-center pb-12"
+                >
+                  <EmptyState
+                    variant="inline"
+                    image={illustrations.emptyInbox}
+                    title={t('emptyTitle')}
+                    description={t('emptyBody')}
+                  />
+                </View>
+              ) : (
+                <Body
+                  testID={`inbox-empty-${SEGMENT_ID[segment]}`}
+                  className="text-muted-foreground"
+                >
+                  {segment === 'on_them' ? t('emptyOnThem') : t('emptyDone')}
+                </Body>
+              )
+            ) : (
+              <View testID="inbox-list" className="gap-3">
+                {segment === 'on_you' ? (
+                  <Body testID="inbox-lead" className="text-muted-foreground">
+                    {t('lead', { count: onYouItems.length })}
+                  </Body>
+                ) : (
+                  <DayGroup testID={`inbox-section-${SEGMENT_ID[segment]}`}>
+                    {segment === 'on_them'
+                      ? waitingSection
+                      : t('sections.done')}
+                  </DayGroup>
+                )}
+                {groupByHousehold(shown).map((group, groupIndex) => (
+                  <View key={group.householdId ?? 'none'} className="gap-2">
+                    {/* D3 — family headings only for a viewer in more than
+                        one household; a row with no household id (a change
+                        request) gets none. */}
+                    {showHouseholdOnKind && group.householdId !== undefined ? (
+                      <Small
+                        testID={`inbox-family-${group.householdId}`}
+                        weight="semibold"
+                        className="text-muted-foreground"
+                      >
+                        {nameFor(group.householdId) || t('common:theFamily')}
+                      </Small>
+                    ) : null}
+                    {/* The group card owns the lift via Card's internal
+                        useElevation; rows stay flat inside it per Rule D. */}
+                    <Card className="overflow-hidden p-0">
+                      {group.rows.map((item, index) => {
+                        const householdId = householdIdOf(item);
+                        return (
+                          <InboxRow
+                            key={`${item.kind}-${item.id}`}
+                            item={item}
+                            isFirst={index === 0}
+                            primaryAction={
+                              segment === 'on_you' &&
+                              groupIndex === 0 &&
+                              index === 0
+                            }
+                            // Deliberately cross-household (module doc) —
+                            // each row formats in ITS OWN household's zone,
+                            // never a single one applied to the whole list.
+                            timeZone={timeZoneFor(householdId)}
+                            // `change_request` has no household id — keep
+                            // the plain kind label even for a
+                            // multi-household viewer.
+                            householdName={
+                              showHouseholdOnKind && householdId !== undefined
+                                ? nameFor(householdId)
+                                : undefined
+                            }
+                            onPress={() => pressItem(item)}
+                          />
+                        );
+                      })}
+                    </Card>
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
         )}
       </View>
+      {sheetItem ? (
+        <EmergencyContactSheet
+          visible={sheetHouseholdId === sheetItem.householdId}
+          onDismiss={() => setSheetHouseholdId(null)}
+          householdId={sheetItem.householdId}
+          householdName={sheetItem.householdName}
+        />
+      ) : null}
     </ScrollView>
   );
 }

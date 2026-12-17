@@ -33,19 +33,28 @@ import { termsProposalApi } from '@/src/api/endpoints/termsProposals';
 import { timeOffApi } from '@/src/api/endpoints/timeOff';
 import { timesheetApi } from '@/src/api/endpoints/timesheets';
 import { queryKeys } from '@/src/api/queryKeys';
-import type { InboxTermsAckInput } from '@/src/domains/inbox/utils/buildInboxItems';
-import { buildInboxItems } from '@/src/domains/inbox/utils/buildInboxItems';
+import type {
+  InboxEmergencyContactInput,
+  InboxTermsAckInput,
+} from '@/src/domains/inbox/utils/buildInboxItems';
+import {
+  buildDoneItems,
+  buildInboxItems,
+} from '@/src/domains/inbox/utils/buildInboxItems';
 import { resolveTermsAgreement } from '@/src/domains/pay/utils/termsAgreement';
+import { resolveCarerName } from '@/src/domains/schedule/utils/memberDisplayName';
 import { isParentEditorRole, SETUP_ROLES } from '@/src/domains/setup/types';
 import { useActiveHousehold } from '@/src/hooks/queries/useActiveHousehold';
 import { useHouseholdLookup } from '@/src/hooks/queries/useHouseholdById';
 import { useIsOnboarded } from '@/src/hooks/queries/useIsOnboarded';
 import { useMePendingChangeRequests } from '@/src/hooks/queries/useMePendingChangeRequests';
 import { useMeShifts } from '@/src/hooks/queries/useMeShifts';
+import { shiftsRangeQuery } from '@/src/hooks/queries/useShiftsRange';
 import { isValidId, QUERY_TIMING } from '@/src/hooks/queries/utils';
 import { addLocalDays, localDateInZone } from '@/src/lib/localDate';
 import { wallClockToUtcIso } from '@/src/lib/wallClock';
 import { useAuthStore } from '@/src/store/auth';
+import { useCardDismissal } from '@/src/store/todayCardDismissalStore';
 
 export function useInboxItems() {
   const currentUserId = useAuthStore(s => s.session?.user?.id ?? null);
@@ -152,6 +161,21 @@ export function useInboxItems() {
       staleTime: QUERY_TIMING.STALE_2M,
       enabled: baseEnabled && isValidId(h.id) && isParentEditorRole(role),
     })),
+  });
+
+  // Direction C (D16) — parent/owner only: every household's shifts over the
+  // same glance window, for `cover_ask_sent` (an ask the family sent that the
+  // carer has not answered). Same query factory as the Schedule's range
+  // reads, so the cache entry is shared whenever the windows match.
+  const householdShiftQueries = useQueries({
+    queries: households.map(h =>
+      shiftsRangeQuery(
+        h.id,
+        from,
+        to,
+        baseEnabled && isParentEditorRole(role) && !!from && !!to
+      )
+    ),
   });
 
   // §7.1 — the proposal read is per (household, carer). A carer has exactly
@@ -381,6 +405,53 @@ export function useInboxItems() {
     [timeOffQueries, households]
   );
 
+  const householdShifts = useMemo(
+    () => householdShiftQueries.flatMap(q => q.data ?? []),
+    [householdShiftQueries]
+  );
+
+  // Direction C (D18) — Today's EmergencyContactPromptCard predicate, per
+  // household. The dismissal key MUST match the card's (`emergencyContact:`
+  // + household id) so one "Not now" clears both surfaces.
+  const { isDismissed } = useCardDismissal();
+  const emergencyContacts = useMemo(
+    (): InboxEmergencyContactInput[] =>
+      households.map((h, index) => {
+        const roster = membersQueries[index]?.data ?? [];
+        const viewer = roster.find(m => m.user_id === currentUserId);
+        const carer = roster.find(
+          m =>
+            m.status === HOUSEHOLD_MEMBER_STATUSES.ACTIVE &&
+            (m.role === HOUSEHOLD_ROLES.NANNY ||
+              m.role === HOUSEHOLD_ROLES.HELPER)
+        );
+        return {
+          household_id: h.id,
+          household_name: h.name ?? null,
+          state: h.state,
+          emergency_contact_name: h.emergency_contact_name,
+          viewer_role: viewer?.role ?? null,
+          viewer_status: viewer?.status ?? null,
+          // '' (a carer the roster cannot name) still counts as a carer;
+          // null means there is none.
+          carer_display_name: carer ? resolveCarerName(carer, '') : null,
+          dismissed: isDismissed(`emergencyContact:${h.id}`),
+        };
+      }),
+    [households, membersQueries, currentUserId, isDismissed]
+  );
+
+  const doneItems = useMemo(
+    () =>
+      buildDoneItems({
+        role,
+        currentUserId,
+        timesheets,
+        termsProposals,
+      }),
+    [role, currentUserId, timesheets, termsProposals]
+  );
+
   const items = useMemo(
     () =>
       buildInboxItems({
@@ -399,6 +470,8 @@ export function useInboxItems() {
         timeOff,
         households,
         householdMembers,
+        householdShifts,
+        emergencyContacts,
       }),
     [
       role,
@@ -416,6 +489,8 @@ export function useInboxItems() {
       timeOff,
       households,
       householdMembers,
+      householdShifts,
+      emergencyContacts,
     ]
   );
 
@@ -440,7 +515,8 @@ export function useInboxItems() {
     arrangementHistoryQueries.some(q => q.isLoading) ||
     arrangementAckQueries.some(q => q.isLoading) ||
     unsettledReimbursementQueries.some(q => q.isLoading) ||
-    timeOffQueries.some(q => q.isLoading);
+    timeOffQueries.some(q => q.isLoading) ||
+    householdShiftQueries.some(q => q.isLoading);
 
   const isError =
     active.isError ||
@@ -455,7 +531,8 @@ export function useInboxItems() {
     arrangementHistoryQueries.some(q => q.isError) ||
     arrangementAckQueries.some(q => q.isError) ||
     unsettledReimbursementQueries.some(q => q.isError) ||
-    timeOffQueries.some(q => q.isError);
+    timeOffQueries.some(q => q.isError) ||
+    householdShiftQueries.some(q => q.isError);
 
   const refetch = useCallback(() => {
     onboarding.retryMemberships();
@@ -468,6 +545,7 @@ export function useInboxItems() {
     for (const q of arrangementAckQueries) void q.refetch();
     for (const q of unsettledReimbursementQueries) void q.refetch();
     for (const q of timeOffQueries) void q.refetch();
+    for (const q of householdShiftQueries) void q.refetch();
     void changeRequestsQuery.refetch();
     void meShiftsQuery.refetch();
   }, [
@@ -481,9 +559,13 @@ export function useInboxItems() {
     arrangementAckQueries,
     unsettledReimbursementQueries,
     timeOffQueries,
+    householdShiftQueries,
     changeRequestsQuery,
     meShiftsQuery,
   ]);
 
-  return { items, isLoading, isError, refetch };
+  // `items` = On you + Waiting on someone (the screen's first two
+  // segments); `doneItems` = Done v1. Split by `bucketOf`, never by kind
+  // lists of their own.
+  return { items, doneItems, isLoading, isError, refetch };
 }
