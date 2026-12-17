@@ -69,6 +69,7 @@ import type {
   CreateExpenseRequest,
   Expense,
 } from '@/src/domains/expenses/types';
+import { PayRateRow } from '@/src/domains/pay/components/PayRateRow';
 import { resolveMemberDisplayName } from '@/src/domains/schedule/utils/memberDisplayName';
 import {
   ClockOutSheet,
@@ -105,6 +106,7 @@ import { utcIsoToWallClockHHMM, wallClockToUtcIso } from '@/src/lib/wallClock';
 import { useAuthStore } from '@/src/store/auth';
 import type { TimeEntry } from '../types';
 import { defaultAddHoursDraft } from '../utils/addHoursDraft';
+import { collapseEmptyDays } from '../utils/collapseEmptyDays';
 import {
   formatClockTime,
   formatDuration,
@@ -113,9 +115,11 @@ import {
 import {
   formatEarningsDuration,
   formatEarningsLongDate,
+  formatEarningsSpanDate,
 } from '../utils/earningsFormat';
 import { lateEntriesAddedBy } from '../utils/entryEdited';
 import { scheduledMinutesFor, sumEntryMinutes } from '../utils/entryMinutes';
+import { lastHoursAddedAt } from '../utils/lastHoursAdded';
 import { derivePaidState, deriveReopenedPaidState } from '../utils/paidState';
 import { useReopenedNotice } from '../utils/reopenedNotice';
 import { describeTimeEntryWriteError } from '../utils/timeEntryWriteError';
@@ -125,7 +129,9 @@ import {
 } from '../utils/unloggedShifts';
 import { DEFAULT_WEEK_STARTS_ON } from '../utils/week';
 import { weekClosedReceipt } from '../utils/weekClosed';
+import { weekProgress } from '../utils/weekProgress';
 import { EarningsBreakdownSheet } from './EarningsBreakdownSheet';
+import { EmptyDaysRow } from './EmptyDaysRow';
 import { HoursHeroBand } from './HoursHeroBand';
 import { HoursWeekSkeleton } from './HoursWeekSkeleton';
 import { PaymentDetailSheet } from './PaymentDetailSheet';
@@ -136,6 +142,7 @@ import { VoidEntryDialog } from './VoidEntryDialog';
 import { WeekExportAction } from './WeekExportAction';
 import { WeekMoneyCard } from './WeekMoneyCard';
 import { WeekQueryThread } from './WeekQueryThread';
+import { WeekShapeRow } from './WeekShapeRow';
 import { WeekTotal } from './WeekTotal';
 
 /** Set by `HoursScreen` each time a missed-hours push is consumed. A nonce,
@@ -625,10 +632,15 @@ export function NannyWeekView({
   // another t() call's arguments gets attributed to the OUTER namespace by
   // the i18n key-resolution guard (GOLDEN-FIXES #7c's sibling failure mode).
   const familyName = activeHousehold.household?.name ?? tCommon('theFamily');
-  const lead = t('lead.nanny', {
-    hours: weekHoursLabel,
-    family: familyName,
-  });
+  // Direction C: the lead sentence is gone (owner-approved); the status
+  // card states the figure, the days worked and where the week is.
+  const daysWorked = dayMinutes.filter(minutes => minutes > 0).length;
+  const lastAddedIso = lastHoursAddedAt(entries);
+  const lastAddedLabel = lastAddedIso
+    ? `${formatEarningsSpanDate(
+        localDateInZone(timeZone, new Date(lastAddedIso))
+      )}, ${formatClockTime(lastAddedIso, timeZone)}`
+    : null;
 
   // A: her ended, scheduled shifts on days she logged nothing. A CLAIM
   // ("not logged yet"), so only off a settled shifts read and a known user;
@@ -648,17 +660,15 @@ export function NannyWeekView({
       ]);
     }
   }
-  const dayRows = weekDates
-    .map(date => ({
-      date,
-      entries: entries.filter(entry => entry.local_date === date),
-    }))
-    .filter(
-      row =>
-        row.entries.length > 0 ||
-        row.date === todayISO ||
-        unloggedByDate.has(row.date)
-    );
+  // Direction C: a day with hours, today, or a day with an add-hours prompt
+  // is its own row; every other run collapses to "Fri–Sun · No hours".
+  const dayRows = collapseEmptyDays({
+    weekDates,
+    isShown: date =>
+      date === todayISO ||
+      unloggedByDate.has(date) ||
+      entries.some(entry => entry.local_date === date),
+  });
   // The standing action's draft; null (hidden) on a wholly future week.
   const addHoursDraft = readOnly
     ? null
@@ -933,21 +943,25 @@ export function NannyWeekView({
         data={dayRows}
         refreshing={refreshing}
         onRefresh={onRefresh}
-        keyExtractor={row => row.date}
-        renderItem={({ item }) => (
-          <TimeEntryDayRow
-            testID={`hours-day-${item.date}`}
-            date={item.date}
-            entries={item.entries}
-            nowMs={nowMs}
-            timeZone={timeZone}
-            onEditEntry={readOnly ? undefined : openEditor}
-            timesheetStatus={timesheetStatusForDisplay}
-            viewerUserId={currentUserId}
-            unloggedShifts={unloggedByDate.get(item.date)}
-            onAddHours={readOnly ? undefined : openAddHoursFor}
-          />
-        )}
+        keyExtractor={row => (row.kind === 'day' ? row.date : row.from)}
+        renderItem={({ item }) =>
+          item.kind === 'empty' ? (
+            <EmptyDaysRow from={item.from} to={item.to} />
+          ) : (
+            <TimeEntryDayRow
+              testID={`hours-day-${item.date}`}
+              date={item.date}
+              entries={entries.filter(entry => entry.local_date === item.date)}
+              nowMs={nowMs}
+              timeZone={timeZone}
+              onEditEntry={readOnly ? undefined : openEditor}
+              timesheetStatus={timesheetStatusForDisplay}
+              viewerUserId={currentUserId}
+              unloggedShifts={unloggedByDate.get(item.date)}
+              onAddHours={readOnly ? undefined : openAddHoursFor}
+            />
+          )
+        }
         ListHeaderComponent={
           <>
             <HoursHeroBand
@@ -956,14 +970,17 @@ export function NannyWeekView({
               onNextWeek={onNextWeek}
               isNextDisabled={isNextWeekDisabled}
               isPreviousDisabled={isPreviousWeekDisabled}
-              totalLabel={weekHoursLabel}
-              overtimeLabel={overtimeLabel}
+              familyName={familyName}
               isPastMember={isPastMember}
-              dayMinutes={dayMinutes}
-              scheduledMinutes={scheduledMinutes}
-              weekStartsOn={weekStartsOn}
-              todayIndex={todayIndex}
-              lead={lead}
+              rateRow={
+                <PayRateRow
+                  householdId={householdId}
+                  carerId={currentUserId}
+                  viewerRole="nanny"
+                  canEdit={!readOnly}
+                  familyName={familyName}
+                />
+              }
             />
             {zoneLabel ? (
               <Caption
@@ -985,6 +1002,27 @@ export function NannyWeekView({
               earningsReopened={reopened}
               earningsReopenReason={timesheet?.reopen_reason ?? null}
               weekChanged={weekChanged}
+              hero={{
+                totalLabel: weekHoursLabel,
+                overtimeLabel,
+                daysWorked,
+              }}
+              progress={
+                timesheetStatusForDisplay === undefined
+                  ? null
+                  : weekProgress({
+                      timesheet,
+                      paidState: showSettlementHistory ? paidState : null,
+                    })
+              }
+              lastAddedLabel={lastAddedLabel}
+              onGrossPress={() => setBreakdownWeek(weekStartISO)}
+            />
+            <WeekShapeRow
+              dayMinutes={dayMinutes}
+              scheduledMinutes={scheduledMinutes}
+              weekStartsOn={weekStartsOn}
+              todayIndex={todayIndex}
             />
             {showWeekClosedReceipt ? (
               <ReceiptCard

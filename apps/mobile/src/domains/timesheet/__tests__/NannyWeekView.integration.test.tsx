@@ -725,13 +725,15 @@ describe('NannyWeekView — a timesheet-only failure (entries OK, timesheet erro
     await waitFor(() =>
       expect(getByTestId('hours-earnings-line-retry')).toBeTruthy()
     );
-    // `WeekTotal` has nothing true left to say for the nanny viewer once
-    // `hasStatus` is false (no pill/timeline props of its own to fall back
-    // on) — it correctly disappears rather than showing a status card with
-    // a false pill inside it.
-    expect(queryByTestId('hours-week-total')).toBeNull();
+    // Direction C: the card now carries the hours figure, which comes from
+    // the entries (they loaded) — but nothing that reads the timesheet: no
+    // headline, no timeline, no tracker, no gross.
+    expect(getByTestId('hours-week-total')).toBeTruthy();
+    expect(queryByTestId('hours-status-headline')).toBeNull();
     expect(queryByTestId('hours-timesheet-status')).toBeNull();
     expect(queryByTestId('hours-status-timeline')).toBeNull();
+    expect(queryByTestId('hours-progress')).toBeNull();
+    expect(queryByTestId('hours-status-gross')).toBeNull();
   });
 });
 
@@ -739,14 +741,17 @@ describe('NannyWeekView — a timesheet-only failure (entries OK, timesheet erro
 // which block owns which fact is the whole point of the rebuild. These pin
 // the placement, not just the presence.
 describe('NannyWeekView — the statement blocks own the right facts', () => {
-  it('the hero band owns the figure and the week nav — the status card owns neither', async () => {
+  // Direction C: the figure moved INTO the status card; the header band
+  // keeps the title, the family, the rate row and the week nav.
+  it('the header band owns the week nav and the rate row — the status card owns the figure', async () => {
     const { getByTestId, queryByTestId } = renderNannyView();
 
     await waitFor(() => expect(getByTestId('hours-total')).toBeTruthy());
 
     const hero = within(getByTestId('hours-hero-band'));
     expect(hero.getByTestId('hours-title')).toBeTruthy();
-    expect(hero.getByTestId('hours-total').props.children).toBe('8h');
+    expect(hero.queryByTestId('hours-total')).toBeNull();
+    expect(hero.getByTestId('hours-rate-row')).toBeTruthy();
     expect(hero.getByTestId('hours-week-prev')).toBeTruthy();
     expect(hero.getByTestId('hours-week-label')).toBeTruthy();
     expect(hero.getByTestId('hours-week-next')).toBeTruthy();
@@ -754,7 +759,8 @@ describe('NannyWeekView — the statement blocks own the right facts', () => {
     // `WeekTotal` is the STATUS card now: the figure and the nav moved out,
     // and a submitted week owns the timeline rather than the old pill.
     const statusCard = within(getByTestId('hours-week-total'));
-    expect(statusCard.queryByTestId('hours-total')).toBeNull();
+    expect(statusCard.getByTestId('hours-total').props.children).toBe('8h');
+    expect(statusCard.getByTestId('hours-progress')).toBeTruthy();
     expect(statusCard.queryByTestId('hours-week-prev')).toBeNull();
     expect(statusCard.getByTestId('hours-status-timeline')).toBeTruthy();
     expect(statusCard.queryByTestId('hours-timesheet-status')).toBeNull();
@@ -837,14 +843,24 @@ describe('NannyWeekView — the statement blocks own the right facts', () => {
     expect(flag).toBeLessThan(positionOf(order, 'hours-week-thread'));
   });
 
-  it('passes per-day minutes and scheduled minutes into the hero band', async () => {
-    const { getByTestId } = renderNannyView();
+  it('passes per-day minutes and scheduled minutes into the week shape row', async () => {
+    const { getByTestId, queryByTestId } = renderNannyView();
 
     await waitFor(() => expect(getByTestId('hours-total')).toBeTruthy());
-    const hero = within(getByTestId('hours-hero-band'));
-    expect(hero.getByTestId('hours-week-bars')).toBeTruthy();
-    expect(hero.getByTestId('hours-split-track')).toBeTruthy();
-    expect(hero.getByTestId('hours-lead').props.children).toBe('lead.nanny');
+    const shape = within(getByTestId('hours-week-shape'));
+    expect(shape.getByTestId('hours-week-bars')).toBeTruthy();
+    expect(shape.getByTestId('hours-split-track')).toBeTruthy();
+    // The lead sentence was removed in Direction C (owner-approved).
+    expect(queryByTestId('hours-lead')).toBeNull();
+  });
+
+  it('Direction C: names the family under the title, never shows a footer, and collapses empty days', async () => {
+    const { getByTestId, queryByTestId } = renderNannyView();
+
+    await waitFor(() => expect(getByTestId('hours-total')).toBeTruthy());
+    expect(getByTestId('hours-family-name')).toBeTruthy();
+    expect(queryByTestId('hours-action-footer')).toBeNull();
+    expect(getByTestId('hours-empty-days-2026-08-04')).toBeTruthy();
   });
 
   // C — "who hears this when I tap it": "This doesn't look right" names the

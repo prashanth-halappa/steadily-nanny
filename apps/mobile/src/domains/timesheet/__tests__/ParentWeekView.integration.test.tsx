@@ -762,11 +762,15 @@ describe('ParentWeekView — approve dialog', () => {
     await waitFor(() => expect(approveMock).toHaveBeenCalledWith(TIMESHEET_ID));
   });
 
+  // Direction C: with a carer to file a rate against, a no-arrangement week
+  // offers "Set a rate to approve" instead (see the Direction C block). A
+  // departed carer's row has no carer_id, so Approve stays and its dialog
+  // must still drop the gross clause.
   it('no-arrangement week: the dialog body drops the gross clause', async () => {
     getByIdMock.mockImplementation(() =>
       Promise.resolve(
         makeTimesheetWeek(
-          {},
+          { carer_id: null },
           {
             status: 'no_arrangement',
             week_start: WEEK_START,
@@ -883,6 +887,13 @@ describe('ParentWeekView — staging an approval-time adjustment', () => {
     );
     await act(async () => {
       await queryClient.invalidateQueries();
+      // The race this test used to lose: the refetch resolves inside the
+      // act, but TanStack's notifyManager hands the new data to observers on
+      // a setTimeout(0) batch — AFTER the act closed. The re-render then
+      // landed whenever the next act happened to flush, sometimes after
+      // waitFor gave up. One macrotask here lets that batch run inside act,
+      // so the roll-up is rendered before we look.
+      await new Promise(resolve => setTimeout(resolve, 0));
     });
 
     await waitFor(() =>
@@ -2165,7 +2176,9 @@ describe('ParentWeekView — cold-mount reopen reason', () => {
 // `getByTestId` still passes even if a band was left behind in its old home.
 // These assert containment, which is the only thing that can regress.
 describe('ParentWeekView — Daylight v2 statement layout', () => {
-  it('puts the carer name and the week figure in the hero band, never in the status card', async () => {
+  // Direction C moved the figure INTO the status card; the carer name stays
+  // in the header band's subtitle.
+  it('puts the carer name in the header band and the week figure in the status card', async () => {
     const { getByTestId } = renderParentView();
 
     // Anchored on the status card, not the hero band: the loading skeleton
@@ -2173,11 +2186,11 @@ describe('ParentWeekView — Daylight v2 statement layout', () => {
     // half-painted screen.
     await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
     const hero = within(getByTestId('hours-hero-band'));
-    expect(hero.getByTestId('hours-total').props.children).toBe('8h');
+    expect(hero.queryByTestId('hours-total')).toBeNull();
     expect(hero.getByTestId('hours-carer-name').props.children).toBe('Amara');
 
     const statusCard = within(getByTestId('hours-week-total'));
-    expect(statusCard.queryByTestId('hours-total')).toBeNull();
+    expect(statusCard.getByTestId('hours-total').props.children).toBe('8h');
     expect(statusCard.queryByTestId('hours-carer-name')).toBeNull();
   });
 
@@ -2197,7 +2210,9 @@ describe('ParentWeekView — Daylight v2 statement layout', () => {
     expect(statusCard.queryByTestId('hours-week-next')).toBeNull();
   });
 
-  it('leaves the status headline, the pay boundary and both actions in the status card', async () => {
+  // Direction C: on an actionable week both actions live in the sticky
+  // footer, not the card (see the Direction C block for the other states).
+  it('leaves the status headline and the pay boundary in the status card, and both actions in the footer', async () => {
     const { getByTestId } = renderParentView();
 
     await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
@@ -2205,8 +2220,9 @@ describe('ParentWeekView — Daylight v2 statement layout', () => {
     expect(statusCard.getByTestId('hours-status-chip')).toBeTruthy();
     expect(statusCard.getByTestId('hours-status-headline')).toBeTruthy();
     expect(statusCard.getByTestId('hours-pay-boundary')).toBeTruthy();
-    expect(statusCard.getByTestId('hours-approve-button')).toBeTruthy();
-    expect(statusCard.getByTestId('hours-query-button')).toBeTruthy();
+    const footer = within(getByTestId('hours-action-footer'));
+    expect(footer.getByTestId('hours-approve-button')).toBeTruthy();
+    expect(footer.getByTestId('hours-query-button')).toBeTruthy();
 
     // The hero band is the figure and nothing to press — an approve button
     // beside the total is the pre-Daylight layout.
@@ -2316,14 +2332,15 @@ describe('ParentWeekView — Daylight v2 statement layout', () => {
     expect(money).toBeLessThan(positionOf(order, `hours-day-${WEEK_START}`));
   });
 
-  it('passes per-day minutes and scheduled minutes into the hero band', async () => {
-    const { getByTestId } = renderParentView();
+  it('passes per-day minutes and scheduled minutes into the week shape row', async () => {
+    const { getByTestId, queryByTestId } = renderParentView();
 
     await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
-    const hero = within(getByTestId('hours-hero-band'));
-    expect(hero.getByTestId('hours-week-bars')).toBeTruthy();
-    expect(hero.getByTestId('hours-split-track')).toBeTruthy();
-    expect(hero.getByTestId('hours-lead').props.children).toBe('lead.parent');
+    const shape = within(getByTestId('hours-week-shape'));
+    expect(shape.getByTestId('hours-week-bars')).toBeTruthy();
+    expect(shape.getByTestId('hours-split-track')).toBeTruthy();
+    // The lead sentence was removed in Direction C (owner-approved).
+    expect(queryByTestId('hours-lead')).toBeNull();
   });
 
   it('shows the week skeleton, never a full-screen spinner, while the hours load', async () => {
@@ -2345,11 +2362,10 @@ describe('ParentWeekView — Daylight v2 statement layout', () => {
   });
 });
 
-describe('ParentWeekView — hours lead subject', () => {
-  it('renders name-less lead copy when the carer cannot be resolved', async () => {
-    // Zero entries this week + more than one nanny/helper: the header
-    // genuinely cannot say whose week it is, so the lead must not start
-    // with a blank name ("has 0m this week.").
+// Direction C removed the lead sentence (owner-approved). What it guarded —
+// never a sentence with a blank name — now applies to the header subtitle.
+describe('ParentWeekView — header subject', () => {
+  it('renders no carer name at all when the carer cannot be resolved', async () => {
     listEntriesMock.mockImplementation(() => Promise.resolve([]));
     listTimesheetsMock.mockImplementation(() => Promise.resolve([]));
     listMembersMock.mockImplementation(() =>
@@ -2363,17 +2379,20 @@ describe('ParentWeekView — hours lead subject', () => {
       ])
     );
 
-    const { getByTestId } = renderParentView();
+    const { getByTestId, queryByTestId } = renderParentView();
 
-    await waitFor(() => expect(getByTestId('hours-lead')).toBeTruthy());
-    expect(getByTestId('hours-lead').props.children).toBe('lead.parentNoCarer');
+    await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
+    expect(queryByTestId('hours-lead')).toBeNull();
+    const name = queryByTestId('hours-carer-name');
+    expect(name === null || name.props.children !== '').toBe(true);
   });
 
-  it('renders the named lead when the carer resolves', async () => {
+  it('names the carer when she resolves', async () => {
     const { getByTestId } = renderParentView();
 
-    await waitFor(() => expect(getByTestId('hours-lead')).toBeTruthy());
-    expect(getByTestId('hours-lead').props.children).toBe('lead.parent');
+    await waitFor(() =>
+      expect(getByTestId('hours-carer-name').props.children).toBe('Amara')
+    );
   });
 });
 
@@ -3162,5 +3181,166 @@ describe('ParentWeekView — unlogged shifts and adding hours for the carer', ()
         'addedByYouMarker'
       )
     ).toBeTruthy();
+  });
+});
+
+// Direction C (Hybrid) — the status card carries the figure and the tracker,
+// a rate row sits under the title, empty days collapse, and Approve/Ask move
+// into a sticky in-flow footer while the week is actionable.
+describe('ParentWeekView — Direction C', () => {
+  it('puts the figure, the tracker and the gross in the status card, and no lead line anywhere', async () => {
+    const { getByTestId, queryByTestId } = renderParentView();
+
+    await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
+    const card = within(getByTestId('hours-week-total'));
+    expect(card.getByTestId('hours-total').props.children).toBe('8h');
+    expect(card.getByTestId('hours-days-worked')).toBeTruthy();
+    expect(card.getByTestId('hours-progress')).toBeTruthy();
+    await waitFor(() =>
+      expect(card.getByTestId('hours-status-gross').props.children).toBe(
+        '£236.12'
+      )
+    );
+    expect(card.getByTestId('hours-last-added')).toBeTruthy();
+    expect(queryByTestId('hours-lead')).toBeNull();
+    expect(getByTestId('hours-week-bars')).toBeTruthy();
+  });
+
+  it('mounts the rate row in the header band', async () => {
+    const { getByTestId } = renderParentView();
+
+    await waitFor(() => expect(getByTestId('hours-week-total')).toBeTruthy());
+    await waitFor(() =>
+      expect(
+        within(getByTestId('hours-hero-band')).getByTestId('hours-rate-row')
+      ).toBeTruthy()
+    );
+  });
+
+  it('a submitted, priced week: Ask and Approve £X side by side in the footer; Approve still confirms', async () => {
+    const { getByTestId } = renderParentView();
+
+    await waitFor(() => expect(getByTestId('hours-status-gross')).toBeTruthy());
+    const footer = within(getByTestId('hours-action-footer'));
+    expect(footer.getByText('footer.ask')).toBeTruthy();
+    expect(footer.getByText('footer.approveAmount')).toBeTruthy();
+    expect(footer.getByTestId('hours-query-button')).toBeTruthy();
+    expect(
+      within(getByTestId('hours-week-total')).queryByTestId(
+        'hours-approve-button'
+      )
+    ).toBeNull();
+
+    fireEvent.press(footer.getByTestId('hours-approve-button'));
+    expect(getByTestId('hours-approve-dialog')).toBeTruthy();
+    expect(approveMock).not.toHaveBeenCalled();
+  });
+
+  it('no pay rate: the blocked Approve becomes "Set a rate to approve" → pay setup', async () => {
+    getByIdMock.mockImplementation(() =>
+      Promise.resolve(
+        makeTimesheetWeek(
+          {},
+          {
+            status: 'no_arrangement',
+            week_start: WEEK_START,
+            unpriced_dates: [],
+          }
+        )
+      )
+    );
+    const { getByTestId, queryByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-set-rate-to-approve')).toBeTruthy()
+    );
+    expect(queryByTestId('hours-approve-button')).toBeNull();
+    fireEvent.press(getByTestId('hours-set-rate-to-approve'));
+    expect(routerPush).toHaveBeenCalledWith(`/settings/pay/setup/${CARER_ID}`);
+  });
+
+  it('a helper sees why Approve is blocked, with no button and no footer', async () => {
+    getByIdMock.mockImplementation(() =>
+      Promise.resolve(
+        makeTimesheetWeek(
+          {},
+          {
+            status: 'no_arrangement',
+            week_start: WEEK_START,
+            unpriced_dates: [],
+          }
+        )
+      )
+    );
+    const { getByTestId, queryByTestId } = renderParentView({ readOnly: true });
+
+    await waitFor(() =>
+      expect(getByTestId('hours-approve-waiting').props.children).toBe(
+        'approveNeedsPayRate'
+      )
+    );
+    expect(queryByTestId('hours-action-footer')).toBeNull();
+    expect(queryByTestId('hours-set-rate-to-approve')).toBeNull();
+    expect(queryByTestId('hours-approve-button')).toBeNull();
+  });
+
+  it('a queried week: the footer offers Withdraw beside a disabled Approve', async () => {
+    getByIdMock.mockImplementation(() =>
+      Promise.resolve(makeTimesheetWeek({ status: 'queried' }))
+    );
+    listTimesheetsMock.mockImplementation(() =>
+      Promise.resolve([makeTimesheet({ status: 'queried' })])
+    );
+    const { getByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-withdraw-query-button')).toBeTruthy()
+    );
+    const footer = within(getByTestId('hours-action-footer'));
+    expect(footer.getByTestId('hours-withdraw-query-button')).toBeTruthy();
+    expect(footer.getByTestId('hours-approve-button').props.disabled).toBe(
+      true
+    );
+  });
+
+  it('an approved week has no footer; the card keeps the disabled "Approved" button', async () => {
+    getByIdMock.mockImplementation(() =>
+      Promise.resolve(
+        makeTimesheetWeek({
+          status: 'approved',
+          approved_at: '2026-08-10T09:00:00.000Z',
+        })
+      )
+    );
+    listTimesheetsMock.mockImplementation(() =>
+      Promise.resolve([
+        makeTimesheet({
+          status: 'approved',
+          approved_at: '2026-08-10T09:00:00.000Z',
+        }),
+      ])
+    );
+    const { getByTestId, queryByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(
+        within(getByTestId('hours-week-total')).getByTestId(
+          'hours-approve-button'
+        ).props.disabled
+      ).toBe(true)
+    );
+    expect(queryByTestId('hours-action-footer')).toBeNull();
+  });
+
+  it('collapses the empty days between Monday and today into one "No hours" row', async () => {
+    const { getByTestId, queryByTestId } = renderParentView();
+
+    await waitFor(() =>
+      expect(getByTestId('hours-empty-days-2026-08-04')).toBeTruthy()
+    );
+    expect(getByTestId('hours-day-2026-08-03')).toBeTruthy();
+    // Today (Sunday 9 Aug) never collapses.
+    expect(getByTestId('hours-day-2026-08-09')).toBeTruthy();
+    expect(queryByTestId('hours-day-2026-08-05')).toBeNull();
   });
 });
