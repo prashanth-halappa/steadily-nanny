@@ -1,11 +1,13 @@
-# Hours — screen spec (Daylight v2)
+# Hours & pay — screen spec (Daylight v2, Direction C)
 
 Reads with [`01-LAWS.md`](./01-LAWS.md) and [`00-FOUNDATIONS.md`](./00-FOUNDATIONS.md).
 
 Owners: `apps/mobile/src/domains/timesheet/components/HoursScreen.tsx`,
-`HoursHeroBand.tsx`, `WeekTotal.tsx`, `WeekMoneyCard.tsx`, `NannyWeekView.tsx`,
-`ParentWeekView.tsx`, `TimeEntryDayRow.tsx`, `WeekEarningsLine.tsx`,
-`PaidStateSection.tsx`.
+`HoursHeroBand.tsx`, `WeekTotal.tsx`, `WeekProgressTracker.tsx`,
+`WeekShapeRow.tsx`, `HoursActionFooter.tsx`, `EmptyDaysRow.tsx`,
+`WeekMoneyCard.tsx`, `NannyWeekView.tsx`, `ParentWeekView.tsx`,
+`TimeEntryDayRow.tsx`, `WeekEarningsLine.tsx`, `PaidStateSection.tsx`, and
+`apps/mobile/src/domains/pay/components/PayRateRow.tsx`.
 
 This is the screen where the app is a record between two parties. Everything
 here is judged on whether hours and money are unambiguous, legible, and hard to
@@ -24,6 +26,48 @@ misread — warmth is secondary and precision is not negotiable.
 > amount), and the rate sub-line renders only when the whole week priced at a
 > single rate with no overtime multiplier — a week crossing a raise has no one
 > true "× rate", so it is omitted and the breakdown sheet says the rest.
+
+> **As shipped (Direction C, Hybrid).** The tab is "Hours & pay"
+> (`hours:title`, `common:tabs.hours`). Top to bottom:
+>
+> 1. **Header** (`HoursHeroBand`): H1 + settings gear; subtitle
+>    "<family> · <carer>" (`hours-family-name`, `hours-carer-name`; the nanny
+>    sees only the family); the **rate row** (`PayRateRow`, `hours-rate-row`:
+>    "Rate £18.00/hr · Agreed" — an *additional* entry point to
+>    `/settings/pay/[carerId]` or `/settings/my-pay`; the Settings rows stay);
+>    the week arrows. **The lead sentence was removed** (owner-approved); the
+>    figure, bars and track left the band.
+> 2. **Status card** (`WeekTotal`): status headline, "Last hours added
+>    Fri 11 Dec, 18:04" (`hours-last-added`, newest non-voided entry — there is
+>    no "Sent", because there is no submit step), the figure (`hours-total`,
+>    `hours-days-worked`, `hours-overtime`, `hours-empty-week`), the gross
+>    "£580.50 · at £18.00/hr" (`hours-status-gross`, `hours-status-rate`; only
+>    from a server-priced week, pressable → breakdown), and the tracker
+>    **Logged → Opened → Approved → Marked paid** (`hours-progress`,
+>    `hours-progress-step-<key>`, from `utils/weekProgress.ts`; `unknown` is
+>    never drawn lit). Everything the card said before — the nanny's
+>    `hours-timeline-*` sentences (reopened / logged / opened / approved-then-
+>    changed / waiting), appreciation, week-changed (D79, GOLDEN-FIXES #56),
+>    viewed notes, lock note / reopen, pay boundary — stays under the tracker.
+>    The headline stays `H3` (P0-5), not the mock's 12px pill.
+> 3. **Week shape** (`WeekShapeRow`): `WeekBars` + worked-vs-scheduled
+>    `SplitTrack`, a slim row under the card.
+> 4. Week-closed receipt, money card, flag link, thread — unchanged order.
+> 5. **Day rows**: a single-entry day is one line "Mon 7 · 8:02–17:05 · 30m
+>    break · 8h 33m"; multi-entry days keep per-entry rows. Runs of empty days
+>    collapse into one muted "Fri–Sun · No hours" row (`EmptyDaysRow`,
+>    `hours-empty-days-<from>`) — never today, never a day holding an add-hours
+>    prompt.
+> 6. Footer extras (add hours, reimbursements, expenses, payments, export) —
+>    unchanged order and ids.
+> 7. **Parent sticky footer** (`HoursActionFooter`, `hours-action-footer`),
+>    in-flow under the list (never absolute, so it can't occlude a row):
+>    submitted → [Ask <carer>] [Approve £X] (Approve still opens
+>    `ApproveWeekDialog`); no rate → [Ask] [Set a rate to approve] →
+>    `/settings/pay/setup/[carerId]`; queried → [Withdraw the question]
+>    [Approve, disabled]. Approved / no-hours weeks keep their actions in the
+>    card (the disabled "Approved" button Maestro asserts). Helpers get no
+>    buttons and see the blocking reason. The nanny has no footer.
 
 ---
 
@@ -79,16 +123,15 @@ without it.
 ┌ ScreenWash kind="brand"                                  absoluteFill
 │
 │  ┌ HERO BAND ──────────────────────────── no card, on the wash
-│  │  H1 "Hours"                                     32/40/600
+│  │  H1 "Hours & pay"                               32/40/600
+│  │  Body  "<family> · <carer>"
+│  │  PayRateRow  "Rate  £18.00/hr  [Agreed]"
 │  │  WeekNavHeader   ‹  10–16 Aug  ›   tabular, mutedStrong, 44pt targets
-│  │  [parent] Body  carer name
-│  │  Small          lead sentence   hours:lead.nanny | hours:lead.parent
-│  │
-│  │  SignatureHeroBold  "38h 30m"   40/48/700 tabular foreground  11.29:1
-│  │  MetadataLabel      "14m over scheduled"  13/18/600 mutedStrong
-│  │  WeekBars           one bar per day, today emphasised
-│  │  SplitTrack         worked vs scheduled (omitted when there is no roster)
 │  └──────────────────────────────────────────────────────
+│  ┌ STATUS CARD (WeekTotal) — headline, last hours added,
+│  │  SignatureHeroBold "38h 30m" + days worked + overtime | gross "at rate",
+│  │  tracker Logged → Opened → Approved → Marked paid
+│  ┌ WEEK SHAPE — WeekBars + SplitTrack (omitted with no hours and no roster)
 │
 │  gap 16
 │  ┌ STATUS CARD ─────────── L1 | positive | default  (WeekTotal, slimmed)
@@ -106,7 +149,9 @@ current week has ended and she has hours on the clock, a persistent positive
 her closing beat. It does not fire on an approved week — `WeekTotal`'s
 appreciation block already owns that settled fact.
 
-**The figure moves out of the card and into the hero band.** It is the answer to
+*(Superseded by Direction C: the figure now sits inside the status card, and
+the lead sentence is gone. The reasoning below about size and tabular figures
+still holds.)* **The figure moves out of the card and into the hero band.** It is the answer to
 the question the tab exists for; it does not need a container. At
 `signature.heroBold` 40/48/**700** (up from 600) tabular on the wash it reads at
 11.29:1 and is unambiguously the largest thing on the screen — which, on a

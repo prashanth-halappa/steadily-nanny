@@ -92,6 +92,15 @@ mock.module('@/src/domains/household/components/HouseholdSwitcher', () => {
   };
 });
 
+// Direction C's rate row reads the pay hooks; its own tests cover it.
+mock.module('@/src/domains/pay/components/PayRateRow', () => {
+  const React = require('react');
+  return {
+    PayRateRow: () =>
+      React.createElement('View', { testID: 'hours-rate-row-stub' }),
+  };
+});
+
 mock.module('@/src/hooks/queries/useHouseholdMembers', () => ({
   useHouseholdMembers: () => ({
     data: [
@@ -1028,10 +1037,17 @@ describe('HoursScreen — parent, historical weeks stay non-actionable', () => {
       isLoading: false,
     }));
 
-    const { getByTestId } = render(<HoursScreen />);
+    const { getByTestId, queryByTestId } = render(<HoursScreen />);
     fireEvent.press(getByTestId('hours-week-prev'));
 
-    expect(getByTestId('hours-approve-button').props.disabled).toBe(true);
+    // Direction C (D-X1): no rate → the blocked Approve becomes "Set a rate
+    // to approve"; any other unpriceable week keeps the disabled Approve.
+    if (earnings.status === 'no_arrangement') {
+      expect(getByTestId('hours-set-rate-to-approve')).toBeTruthy();
+      expect(queryByTestId('hours-approve-button')).toBeNull();
+    } else {
+      expect(getByTestId('hours-approve-button').props.disabled).toBe(true);
+    }
     expect(getByTestId('hours-approve-waiting').props.children).toBe(note);
     // Query stays available — a parent can still question unpriced hours.
     expect(getByTestId('hours-query-button').props.disabled).toBe(false);

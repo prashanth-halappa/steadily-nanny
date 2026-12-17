@@ -95,7 +95,7 @@ interface TimeEntryDayRowProps {
   testID?: string;
 }
 
-function weekdayDow(dateISO: string): number {
+export function weekdayDow(dateISO: string): number {
   const [year, month, day] = dateISO.split('-').map(Number);
   const date = new Date(year ?? 0, (month ?? 1) - 1, day ?? 1);
   return date.getDay();
@@ -125,6 +125,13 @@ export function TimeEntryDayRow({
   const isCollapsible = entries.length > 2 && !isRunning;
   const [expanded, setExpanded] = useState(false);
   const showEntries = !isCollapsible || expanded;
+  // One live-or-finished, non-voided entry: the whole day fits on one line.
+  const compactEntry =
+    entries.length === 1 &&
+    entries[0]?.status !== 'voided' &&
+    entries[0]?.status !== 'running'
+      ? entries[0]
+      : undefined;
   const todayISO = localDateInZone(timeZone, new Date(nowMs));
   const isToday = date === todayISO;
   const isFuture = date > todayISO;
@@ -159,126 +166,174 @@ export function TimeEntryDayRow({
           { minHeight: ROW_MIN_HEIGHT },
         ]}
       >
-        <Pressable
-          testID={isEmpty ? undefined : 'hours-day-header'}
-          accessibilityRole={isCollapsible ? 'button' : undefined}
-          accessibilityState={isCollapsible ? { expanded } : undefined}
-          onPress={isCollapsible ? () => setExpanded(open => !open) : undefined}
-          className="flex-row items-center justify-between gap-3"
-        >
-          <View className="min-w-0 flex-1 flex-row items-center gap-2">
-            <MetadataLabel
-              className={
-                isRunning ? 'text-muted-strong' : 'text-muted-foreground'
-              }
-            >
-              {`${t(`schedule:weekday.${weekdayDow(date)}`)} ${formatDisplayDate(date)}`}
-            </MetadataLabel>
-            {isToday ? (
-              <Small testID="hours-day-today" className="text-primary">
-                {t('todayMarker')}
-              </Small>
-            ) : null}
-            {isRunning ? <LiveDot testID="hours-day-live" /> : null}
-          </View>
-          {/* Mirrors TimeEntryRow's right-hand group exactly — figure, 8px
-              gap, reserved chevron slot — so the day total lands in the same
-              column as the per-entry durations it sums. */}
-          <View className="flex-shrink-0 flex-row items-center gap-2">
-            <Figure
-              testID="hours-day-total"
-              weight={isEmpty ? 'regular' : 'medium'}
-              className={cn(
-                isEmpty ? 'text-muted-foreground' : 'text-foreground'
-              )}
-            >
-              {formatDuration(totalMinutes)}
-            </Figure>
-            {/* The slot is reserved either way — the chevron goes in it, so
-                a column of day totals does not shift by 20px depending on
-                whether the day happens to be busy. */}
+        {compactEntry ? (
+          <View className="flex-row items-center gap-3">
             <View
-              testID={isCollapsible ? 'hours-day-chevron' : undefined}
-              style={{ width: CHEVRON_SLOT }}
+              testID="hours-day-header"
+              className="flex-row items-center gap-1"
+              style={{ minWidth: 52 }}
             >
-              {isCollapsible ? (
-                <Icon
-                  icon={expanded ? ChevronUp : ChevronDown}
-                  size={CHEVRON_SLOT}
-                  className="text-muted-foreground"
-                />
+              <MetadataLabel className="text-foreground" weight="bold">
+                {`${t(`schedule:weekday.${weekdayDow(date)}`)} ${formatDisplayDate(date)}`}
+              </MetadataLabel>
+              {isToday ? (
+                <Small testID="hours-day-today" className="text-primary">
+                  {t('todayMarker')}
+                </Small>
               ) : null}
             </View>
-          </View>
-        </Pressable>
-
-        {isEmpty && onAddHours && unloggedShifts?.length ? (
-          <View className="mt-1 gap-1">
-            {unloggedShifts.map(shift => (
-              <Pressable
-                key={shift.id}
-                testID={`hours-unlogged-shift-${shift.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={t('unloggedShiftA11y', {
-                  day: `${t(`schedule:weekday.${weekdayDow(date)}`)} ${formatDisplayDate(date)}`,
-                  range: `${formatClockTime(shift.starts_at, timeZone)} – ${formatClockTime(shift.ends_at, timeZone)}`,
-                })}
-                onPress={() => onAddHours(shift)}
-                hitSlop={8}
-                className="flex-row items-center justify-between gap-2"
-              >
-                <Body
-                  weight="regular"
-                  tabular
-                  className="min-w-0 flex-1 text-muted-strong"
-                >
-                  {t('today:missedShiftBody', {
-                    start: formatClockTime(shift.starts_at, timeZone),
-                    end: formatClockTime(shift.ends_at, timeZone),
-                  })}
-                </Body>
-                <View style={{ width: CHEVRON_SLOT }}>
-                  <Icon
-                    icon={ChevronRight}
-                    size={CHEVRON_SLOT}
-                    className="text-muted-foreground"
-                  />
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        ) : isEmpty ? (
-          <Small className="mt-1 text-muted-foreground">
-            {isFuture ? t('notYet') : t('noHoursLogged')}
-          </Small>
-        ) : showEntries ? (
-          <View className="mt-1.5 gap-2">
-            {entries.map(entry => {
-              const canEdit =
-                !!onEditEntry && isEntryEditable(entry, timesheetStatus);
-              return (
-                <TimeEntryRow
-                  key={entry.id}
-                  entry={entry}
-                  nowMs={nowMs}
-                  timeZone={timeZone}
-                  dayDate={date}
-                  // One entry: the day total above IS this entry's duration.
-                  showDuration={entries.length > 1}
-                  onPress={canEdit ? () => onEditEntry?.(entry) : undefined}
-                  onFlagPress={() => setFlagExplainerOpen(true)}
-                  viewerUserId={viewerUserId}
-                />
-              );
-            })}
+            <View className="min-w-0 flex-1">
+              <TimeEntryRow
+                compact
+                entry={compactEntry}
+                nowMs={nowMs}
+                timeZone={timeZone}
+                dayDate={date}
+                onPress={
+                  onEditEntry && isEntryEditable(compactEntry, timesheetStatus)
+                    ? () => onEditEntry(compactEntry)
+                    : undefined
+                }
+                onFlagPress={() => setFlagExplainerOpen(true)}
+                viewerUserId={viewerUserId}
+                trailing={
+                  <Figure
+                    testID="hours-day-total"
+                    weight="bold"
+                    className="text-foreground"
+                  >
+                    {formatDuration(totalMinutes)}
+                  </Figure>
+                }
+              />
+            </View>
           </View>
         ) : (
-          <Small
-            testID="hours-day-summary"
-            className="mt-1 text-muted-foreground"
-          >
-            {daySummary}
-          </Small>
+          <>
+            <Pressable
+              testID={isEmpty ? undefined : 'hours-day-header'}
+              accessibilityRole={isCollapsible ? 'button' : undefined}
+              accessibilityState={isCollapsible ? { expanded } : undefined}
+              onPress={
+                isCollapsible ? () => setExpanded(open => !open) : undefined
+              }
+              className="flex-row items-center justify-between gap-3"
+            >
+              <View className="min-w-0 flex-1 flex-row items-center gap-2">
+                <MetadataLabel
+                  className={
+                    isRunning ? 'text-muted-strong' : 'text-muted-foreground'
+                  }
+                >
+                  {`${t(`schedule:weekday.${weekdayDow(date)}`)} ${formatDisplayDate(date)}`}
+                </MetadataLabel>
+                {isToday ? (
+                  <Small testID="hours-day-today" className="text-primary">
+                    {t('todayMarker')}
+                  </Small>
+                ) : null}
+                {isRunning ? <LiveDot testID="hours-day-live" /> : null}
+              </View>
+              {/* Mirrors TimeEntryRow's right-hand group exactly — figure, 8px
+              gap, reserved chevron slot — so the day total lands in the same
+              column as the per-entry durations it sums. */}
+              <View className="flex-shrink-0 flex-row items-center gap-2">
+                <Figure
+                  testID="hours-day-total"
+                  weight={isEmpty ? 'regular' : 'medium'}
+                  className={cn(
+                    isEmpty ? 'text-muted-foreground' : 'text-foreground'
+                  )}
+                >
+                  {formatDuration(totalMinutes)}
+                </Figure>
+                {/* The slot is reserved either way — the chevron goes in it, so
+                a column of day totals does not shift by 20px depending on
+                whether the day happens to be busy. */}
+                <View
+                  testID={isCollapsible ? 'hours-day-chevron' : undefined}
+                  style={{ width: CHEVRON_SLOT }}
+                >
+                  {isCollapsible ? (
+                    <Icon
+                      icon={expanded ? ChevronUp : ChevronDown}
+                      size={CHEVRON_SLOT}
+                      className="text-muted-foreground"
+                    />
+                  ) : null}
+                </View>
+              </View>
+            </Pressable>
+
+            {isEmpty && onAddHours && unloggedShifts?.length ? (
+              <View className="mt-1 gap-1">
+                {unloggedShifts.map(shift => (
+                  <Pressable
+                    key={shift.id}
+                    testID={`hours-unlogged-shift-${shift.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('unloggedShiftA11y', {
+                      day: `${t(`schedule:weekday.${weekdayDow(date)}`)} ${formatDisplayDate(date)}`,
+                      range: `${formatClockTime(shift.starts_at, timeZone)} – ${formatClockTime(shift.ends_at, timeZone)}`,
+                    })}
+                    onPress={() => onAddHours(shift)}
+                    hitSlop={8}
+                    className="flex-row items-center justify-between gap-2"
+                  >
+                    <Body
+                      weight="regular"
+                      tabular
+                      className="min-w-0 flex-1 text-muted-strong"
+                    >
+                      {t('today:missedShiftBody', {
+                        start: formatClockTime(shift.starts_at, timeZone),
+                        end: formatClockTime(shift.ends_at, timeZone),
+                      })}
+                    </Body>
+                    <View style={{ width: CHEVRON_SLOT }}>
+                      <Icon
+                        icon={ChevronRight}
+                        size={CHEVRON_SLOT}
+                        className="text-muted-foreground"
+                      />
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            ) : isEmpty ? (
+              <Small className="mt-1 text-muted-foreground">
+                {isFuture ? t('notYet') : t('noHoursLogged')}
+              </Small>
+            ) : showEntries ? (
+              <View className="mt-1.5 gap-2">
+                {entries.map(entry => {
+                  const canEdit =
+                    !!onEditEntry && isEntryEditable(entry, timesheetStatus);
+                  return (
+                    <TimeEntryRow
+                      key={entry.id}
+                      entry={entry}
+                      nowMs={nowMs}
+                      timeZone={timeZone}
+                      dayDate={date}
+                      // One entry: the day total above IS this entry's duration.
+                      showDuration={entries.length > 1}
+                      onPress={canEdit ? () => onEditEntry?.(entry) : undefined}
+                      onFlagPress={() => setFlagExplainerOpen(true)}
+                      viewerUserId={viewerUserId}
+                    />
+                  );
+                })}
+              </View>
+            ) : (
+              <Small
+                testID="hours-day-summary"
+                className="mt-1 text-muted-foreground"
+              >
+                {daySummary}
+              </Small>
+            )}
+          </>
         )}
       </View>
 

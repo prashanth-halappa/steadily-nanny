@@ -37,7 +37,20 @@ export function HoursWeekSkeleton({
 
   return (
     <View testID={testID}>
-      <HoursHeroBand {...navProps} totalLabel={null} />
+      <HoursHeroBand {...navProps} />
+      {/* The status card's figure slot — never a fabricated 0m while the
+          hours load (Direction C moved the figure into the card). */}
+      <View
+        className="mb-4 rounded-card bg-card px-5 py-4"
+        style={elevation.card}
+      >
+        <SkeletonShimmer
+          testID="hours-total-skeleton"
+          width={140}
+          height={40}
+          borderRadius={8}
+        />
+      </View>
       {SKELETON_ROWS.map(index => (
         <View
           key={index}

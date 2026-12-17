@@ -1,5 +1,5 @@
 {
-  "title": "Horas",
+  "title": "Horas y pago",
   "draftEmpty": {
     "title": "Aún no hay nada que registrar",
     "description": "Las horas empiezan cuando una familia acepta tus condiciones. Hasta entonces no hay nada acordado.",
@@ -410,5 +410,47 @@
       }
     }
   },
-  "ledgerHint": "Toca un día para corregir sus horas."
+  "ledgerHint": "Toca un día para corregir sus horas.",
+  "rateRow": {
+    "label": "Tarifa",
+    "agreed": "Acordada",
+    "notAgreed": "No acordada en Steadily",
+    "waitingForYou": "Esperando tu respuesta",
+    "waitingFor": "Esperando a {{name}}",
+    "changesOn": "Cambia el {{date}}",
+    "setRate": "Fijar una tarifa",
+    "noRateNanny": "{{family}} aún no ha fijado una tarifa",
+    "noRateParent": "Aún no hay tarifa",
+    "couldntLoad": "No se pudo cargar la tarifa",
+    "retry": "Reintentar"
+  },
+  "statusCard": {
+    "daysWorked_one": "{{count}} día trabajado",
+    "daysWorked_other": "{{count}} días trabajados",
+    "atRate": "a {{rate}}",
+    "lastAdded": "Últimas horas añadidas {{when}}"
+  },
+  "progress": {
+    "a11yLabel": "En qué punto está esta semana",
+    "logged": "Registradas",
+    "opened": "Abierta",
+    "changed": "Cambiada",
+    "approve": "Aprobar",
+    "approved": "Aprobada",
+    "markedPaid": "Marcada pagada",
+    "stepDone": "{{step}}, hecho",
+    "stepCurrent": "{{step}}, siguiente",
+    "stepTodo": "{{step}}, todavía no",
+    "stepUnknown": "{{step}}, aún no se sabe"
+  },
+  "footer": {
+    "ask": "Preguntar a {{name}}",
+    "approveAmount": "Aprobar {{amount}}",
+    "setRateToApprove": "Fija una tarifa para aprobar"
+  },
+  "dayRow": {
+    "break": "{{duration}} de descanso",
+    "emptyRange": "{{from}}–{{to}}",
+    "noHours": "Sin horas"
+  }
 }

@@ -548,11 +548,18 @@ describe('TimeEntryDayRow — the first fragment of a split session (C6)', () =>
 
 describe('TimeEntryDayRow — header alignment', () => {
   it('places day total as the last child of the header row', () => {
+    // Two entries: a single-entry day renders compactly (see the compact
+    // describe below), the header layout is the multi-entry one.
     const entry = makeEntry({ clock_out_at: '2026-08-01T09:58:00.000Z' });
+    const second = makeEntry({
+      id: 'entry-2',
+      clock_in_at: '2026-08-01T12:00:00.000Z',
+      clock_out_at: '2026-08-01T13:00:00.000Z',
+    });
     const { getByTestId } = render(
       <TimeEntryDayRow
         date="2026-08-01"
-        entries={[entry]}
+        entries={[entry, second]}
         nowMs={NOW_MS}
         timeZone="Europe/London"
       />
@@ -584,11 +591,18 @@ describe('TimeEntryDayRow — header alignment', () => {
   });
 
   it('gives the label side flex-1 and the total flex-shrink-0', () => {
+    // Two entries: a single-entry day renders compactly (see the compact
+    // describe below), the header layout is the multi-entry one.
     const entry = makeEntry({ clock_out_at: '2026-08-01T09:58:00.000Z' });
+    const second = makeEntry({
+      id: 'entry-2',
+      clock_in_at: '2026-08-01T12:00:00.000Z',
+      clock_out_at: '2026-08-01T13:00:00.000Z',
+    });
     const { getByTestId } = render(
       <TimeEntryDayRow
         date="2026-08-01"
-        entries={[entry]}
+        entries={[entry, second]}
         nowMs={NOW_MS}
         timeZone="Europe/London"
       />
@@ -609,11 +623,18 @@ describe('TimeEntryDayRow — header alignment', () => {
   // above them (cards at 44..396 against the week card's 22..418), which is
   // exactly the misalignment this component is supposed to be fixing.
   it('adds no horizontal padding of its own, so entry cards share the week card edges', () => {
+    // Two entries: a single-entry day renders compactly (see the compact
+    // describe below), the header layout is the multi-entry one.
     const entry = makeEntry({ clock_out_at: '2026-08-01T09:58:00.000Z' });
+    const second = makeEntry({
+      id: 'entry-2',
+      clock_in_at: '2026-08-01T12:00:00.000Z',
+      clock_out_at: '2026-08-01T13:00:00.000Z',
+    });
     const { getByTestId } = render(
       <TimeEntryDayRow
         date="2026-08-01"
-        entries={[entry]}
+        entries={[entry, second]}
         nowMs={NOW_MS}
         timeZone="Europe/London"
         testID="hours-day-row"
@@ -625,11 +646,18 @@ describe('TimeEntryDayRow — header alignment', () => {
   });
 
   it('reserves the chevron column so the day total shares the duration column', () => {
+    // Two entries: a single-entry day renders compactly (see the compact
+    // describe below), the header layout is the multi-entry one.
     const entry = makeEntry({ clock_out_at: '2026-08-01T09:58:00.000Z' });
+    const second = makeEntry({
+      id: 'entry-2',
+      clock_in_at: '2026-08-01T12:00:00.000Z',
+      clock_out_at: '2026-08-01T13:00:00.000Z',
+    });
     const { getByTestId } = render(
       <TimeEntryDayRow
         date="2026-08-01"
-        entries={[entry]}
+        entries={[entry, second]}
         nowMs={NOW_MS}
         timeZone="Europe/London"
       />
@@ -928,7 +956,7 @@ describe('TimeEntryDayRow — the busy day collapses', () => {
   // collapsible day and a plain one — the chevron goes IN it, not beside it.
   it('keeps the total column in place by putting the chevron in the reserved slot', () => {
     const collapsible = renderDay(makeBusyDay());
-    const plain = renderDay(makeBusyDay().slice(0, 1));
+    const plain = renderDay(makeBusyDay().slice(0, 2));
 
     const slotWidth = (view: ReturnType<typeof renderDay>) => {
       const header = view.getByTestId('hours-day-header');
@@ -1024,5 +1052,32 @@ describe('TimeEntryDayRow — provenance count and unlogged shifts', () => {
     expect(a.queryByTestId('hours-unlogged-shift-s-am')).toBeNull();
     const b = renderEmpty({ unloggedShifts: [], onAddHours: () => {} });
     expect(b.getByText('noHoursLogged')).toBeTruthy();
+  });
+});
+
+describe('TimeEntryDayRow — compact single-entry day', () => {
+  it('puts range, break and the day total on one line with every marker', () => {
+    const { getByTestId, queryByTestId } = render(
+      <TimeEntryDayRow
+        date="2026-08-01"
+        entries={[
+          makeEntry({
+            clock_out_at: '2026-08-01T16:05:00.000Z',
+            break_minutes: 30,
+          }),
+        ]}
+        nowMs={NOW_MS}
+        timeZone="Europe/London"
+        onEditEntry={() => {}}
+      />
+    );
+    expect(getByTestId('hours-day-header')).toBeTruthy();
+    expect(getByTestId('hours-entry-row-entry-1')).toBeTruthy();
+    expect(getByTestId('hours-edit-entry-entry-1')).toBeTruthy();
+    expect(getByTestId('hours-day-total')).toBeTruthy();
+    expect(getByTestId('hours-entry-break-entry-1').props.children).toContain(
+      'dayRow.break'
+    );
+    expect(queryByTestId('hours-entry-duration-entry-1')).toBeNull();
   });
 });

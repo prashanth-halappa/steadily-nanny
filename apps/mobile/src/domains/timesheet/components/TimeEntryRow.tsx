@@ -22,6 +22,7 @@
  * it twice makes a reader check whether the two numbers agree.
  */
 import { ChevronRight } from 'lucide-react-native';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { Icon } from '@/lib/icons/iconWithClassName';
@@ -60,6 +61,10 @@ interface TimeEntryRowProps {
   onFlagPress?: () => void;
   /** Lets "Added by you" read as such; absent → named. */
   viewerUserId?: string | null;
+  /** One-line ledger mode (single-entry day): range and break share a line,
+   * and `trailing` (the day total) takes the duration's place. */
+  compact?: boolean;
+  trailing?: ReactNode;
 }
 
 /**
@@ -96,6 +101,8 @@ export function TimeEntryRow({
   onPress,
   onFlagPress,
   viewerUserId,
+  compact = false,
+  trailing,
 }: TimeEntryRowProps) {
   const { t } = useTranslation('hours');
   const { isVoided, isRunning, isZeroDuration, minutes } = deriveEntryState(
@@ -122,7 +129,7 @@ export function TimeEntryRow({
   const timeRange =
     isVoided && !entry.clock_out_at
       ? clockIn
-      : `${clockIn} – ${
+      : `${clockIn}${compact ? '–' : ' – '}${
           entry.clock_out_at
             ? formatClockTime(entry.clock_out_at, timeZone)
             : t('inProgress')
@@ -145,7 +152,12 @@ export function TimeEntryRow({
       className="flex-row items-center justify-between gap-2"
     >
       <View className="min-w-0 flex-1 gap-1">
-        <View className="flex-row flex-wrap items-center gap-2">
+        <View
+          className={cn(
+            'flex-row flex-wrap items-center',
+            compact ? 'gap-x-1 gap-y-0' : 'gap-2'
+          )}
+        >
           <Body
             testID={
               isVoided
@@ -166,6 +178,14 @@ export function TimeEntryRow({
             {timeRange}
             {isVoided ? ` · ${t('voided')}` : null}
           </Body>
+          {compact && entry.break_minutes > 0 ? (
+            <Small
+              testID={`hours-entry-break-${entry.id}`}
+              className="text-muted-foreground"
+            >
+              {` · ${t('dayRow.break', { duration: formatDuration(entry.break_minutes) })}`}
+            </Small>
+          ) : null}
           {isZeroDuration ? (
             <StatusPill
               testID={`hours-entry-flag-pill-${entry.id}`}
@@ -199,7 +219,7 @@ export function TimeEntryRow({
             {t('clockedMarker', { range: clockedLabel })}
           </Small>
         ) : null}
-        {entry.break_minutes > 0 ? (
+        {!compact && entry.break_minutes > 0 ? (
           <Small
             testID={`hours-entry-break-${entry.id}`}
             className="text-muted-foreground"
@@ -209,6 +229,7 @@ export function TimeEntryRow({
         ) : null}
       </View>
       <View className="flex-shrink-0 flex-row items-center gap-2">
+        {trailing}
         {showDuration ? (
           <Body
             testID={`hours-entry-duration-${entry.id}`}

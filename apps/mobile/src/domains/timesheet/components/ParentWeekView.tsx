@@ -73,6 +73,7 @@ import {
   isTypedReviewError,
   reviewErrorReason,
 } from '@/src/domains/expenses/utils/reviewErrorReason';
+import { PayRateRow } from '@/src/domains/pay/components/PayRateRow';
 import {
   resolveCarerName,
   resolveMemberDisplayName,
@@ -123,14 +124,21 @@ import type { WeekEarningsOk, WeekEarningsStateResult } from '../types';
 import { TIMESHEET_STATUSES } from '../types';
 import { defaultAddHoursDraft } from '../utils/addHoursDraft';
 import { carerKeyOf } from '../utils/carerKey';
-import { formatDuration, formatOvertimeDelta } from '../utils/duration';
+import { collapseEmptyDays } from '../utils/collapseEmptyDays';
+import {
+  formatClockTime,
+  formatDuration,
+  formatOvertimeDelta,
+} from '../utils/duration';
 import {
   earningsStructureLine,
   formatEarningsDuration,
   formatEarningsLongDate,
+  formatEarningsSpanDate,
 } from '../utils/earningsFormat';
 import { lateEntriesAddedBy } from '../utils/entryEdited';
 import { scheduledMinutesFor, sumEntryMinutes } from '../utils/entryMinutes';
+import { lastHoursAddedAt } from '../utils/lastHoursAdded';
 import {
   derivePaidState,
   deriveReopenedPaidState,
@@ -139,8 +147,11 @@ import {
 import { useReopenedNotice } from '../utils/reopenedNotice';
 import { shiftsOnEmptyDays } from '../utils/unloggedShifts';
 import { DEFAULT_WEEK_STARTS_ON, formatDisplayDate } from '../utils/week';
+import { weekProgress } from '../utils/weekProgress';
 import { ApproveWeekDialog } from './ApproveWeekDialog';
 import { EarningsBreakdownSheet } from './EarningsBreakdownSheet';
+import { EmptyDaysRow } from './EmptyDaysRow';
+import { HoursActionFooter, type HoursFooterAction } from './HoursActionFooter';
 import { HoursHeroBand } from './HoursHeroBand';
 import { HoursWeekSkeleton } from './HoursWeekSkeleton';
 import {
@@ -160,6 +171,7 @@ import {
 import { WeekExportAction } from './WeekExportAction';
 import { WeekMoneyCard } from './WeekMoneyCard';
 import { WeekQueryThread } from './WeekQueryThread';
+import { WeekShapeRow } from './WeekShapeRow';
 import { WeekTotal } from './WeekTotal';
 import { WithdrawQueryDialog } from './WithdrawQueryDialog';
 
@@ -684,17 +696,17 @@ export function ParentWeekView({
       ]);
     }
   }
-  const dayRows = weekDates
-    .map(date => ({
-      date,
-      entries: entries.filter(entry => entry.local_date === date),
-    }))
-    .filter(
-      row =>
-        row.entries.length > 0 ||
-        row.date === localDateInZone(timeZone, new Date(nowMs)) ||
-        unloggedByDate.has(row.date)
-    );
+  // Direction C: a day with hours, today, or a day with an add-hours prompt
+  // is its own row; every other run of days collapses to "Fri–Sun · No
+  // hours" (it used to be omitted outright).
+  const todayForRows = localDateInZone(timeZone, new Date(nowMs));
+  const dayRows = collapseEmptyDays({
+    weekDates,
+    isShown: date =>
+      date === todayForRows ||
+      unloggedByDate.has(date) ||
+      entries.some(entry => entry.local_date === date),
+  });
 
   // TIER0-CX-SPEC.md §4 — the money surface. `earnings` is `undefined` only
   // when there is no timesheet row at all yet (nothing clocked out this
@@ -955,14 +967,22 @@ export function ParentWeekView({
   const todayOffset = weekDates.indexOf(todayISO);
   const todayIndex =
     todayOffset === -1 ? null : (weekStartsOn + todayOffset) % 7;
-  const lead = carerName
-    ? t('lead.parent', {
-        name: carerName,
-        hours: weekHoursLabel,
-      })
-    : t('lead.parentNoCarer', {
-        hours: weekHoursLabel,
-      });
+  // Direction C: the lead sentence is gone (owner-approved); the status card
+  // states the figure, the days worked and where the week is.
+  const daysWorked = dayMinutes.filter(minutes => minutes > 0).length;
+  const lastAddedIso = lastHoursAddedAt(entries);
+  const lastAddedLabel = lastAddedIso
+    ? `${formatEarningsSpanDate(
+        localDateInZone(timeZone, new Date(lastAddedIso))
+      )}, ${formatClockTime(lastAddedIso, timeZone)}`
+    : null;
+  const progress =
+    timesheetStatusForDisplay === undefined
+      ? null
+      : weekProgress({
+          timesheet,
+          paidState: showSettlementHistory ? paidState : null,
+        });
 
   // The settlement is filed against the carer's REAL id, not the bucket key
   // `carerKeyOf` returns — a departed carer (`carer_id` NULL) has no id to
@@ -1154,228 +1174,267 @@ export function ParentWeekView({
     showSuccessToast(t('queriedToast'));
   };
 
+  // Direction C sticky footer: Ask + Approve while the week is actionable,
+  // Withdraw + (disabled) Approve while it is queried. Every other state
+  // (no hours yet, approved, read-only) keeps its actions in the card, as
+  // before — Maestro asserts the disabled "Approved" button there.
+  const footerActive = !readOnly && !!timesheet && (isActionable || isQueried);
+  const actionsNote = readOnly
+    ? approveBlockedNote
+    : // C3 (docs/CROSS-CUTTING-DEFECT-PATTERNS.md §B): a failed timesheet
+      // read means `timesheet` is null, same as "nothing submitted yet" —
+      // say we couldn't load it, never "waiting for hours".
+      timesheetQuery.isError
+      ? t('couldntLoadHours')
+      : approveBlockedNote
+        ? approveBlockedNote
+        : isActionable || isApproved
+          ? null
+          : isQueried
+            ? // A null carerName in a name slot renders a sentence with a
+              // hole in it.
+              carerName
+              ? t('waitingAfterQuery', { name: carerName })
+              : t('waitingAfterQueryNoCarer')
+            : carerName
+              ? t('waitingForHours', { name: carerName })
+              : t('waitingForHoursNoCarer');
+  const approveAction: HoursFooterAction = {
+    testID: 'hours-approve-button',
+    label: isApproved
+      ? t('approved')
+      : isActionable && grossLabel
+        ? t('footer.approveAmount', { amount: grossLabel })
+        : t('approveWeek'),
+    disabled:
+      !isActionable || !!approveBlockedNote || approveTimesheet.isPending,
+    onPress: () => setIsApproveDialogOpen(true),
+    // C — the highest-stakes button in the app and it used to say nothing
+    // about who hears it.
+    recipient: t('recipient.approve', { name: approveDialogCarerName }),
+  };
+  const queryAction: HoursFooterAction = {
+    testID: 'hours-query-button',
+    label: footerActive
+      ? t('footer.ask', { name: approveDialogCarerName })
+      : t('query'),
+    disabled: !isActionable,
+    onPress: () => setIsQuerySheetVisible(true),
+    recipient: t('recipient.query', { name: approveDialogCarerName }),
+  };
+  // D-19: the parent's exit from `queried`. Not destructive — taking a
+  // question back un-approves nothing and erases nothing.
+  const withdrawAction: HoursFooterAction | null =
+    readOnly || !isQueried
+      ? null
+      : {
+          testID: 'hours-withdraw-query-button',
+          label: t('withdrawQuery'),
+          disabled: withdrawQuery.isPending,
+          onPress: () => setIsWithdrawDialogOpen(true),
+        };
+  // D-X1: the blocked Approve becomes the action that unblocks it. Only with
+  // a real carer id to file the rate against (a departed carer has none).
+  const setRateCarerId =
+    isActionable && earnings?.status === 'no_arrangement'
+      ? (timesheet?.carer_id ?? null)
+      : null;
+  const footerPrimary: HoursFooterAction = setRateCarerId
+    ? {
+        testID: 'hours-set-rate-to-approve',
+        label: t('footer.setRateToApprove'),
+        onPress: () =>
+          router.push(`/settings/pay/setup/${setRateCarerId}` as Href),
+      }
+    : approveAction;
+
   return (
     <>
-      <FlashList
-        testID="hours-week-list"
-        data={dayRows}
-        refreshing={refreshing}
-        onRefresh={onRefresh}
-        keyExtractor={row => row.date}
-        renderItem={({ item }) => (
-          <TimeEntryDayRow
-            testID={`hours-day-${item.date}`}
-            date={item.date}
-            entries={item.entries}
-            nowMs={nowMs}
-            timeZone={timeZone}
-            viewerUserId={currentUserId}
-            unloggedShifts={unloggedByDate.get(item.date)}
-            onAddHours={
-              addForCarerId
-                ? shift =>
-                    openAddHours({
-                      date: shift.local_date,
-                      start: utcIsoToWallClockHHMM(shift.starts_at, timeZone),
-                      end: utcIsoToWallClockHHMM(shift.ends_at, timeZone),
-                      shiftId: shift.id,
-                    })
-                : undefined
-            }
-          />
-        )}
-        ListHeaderComponent={
-          <>
-            <HoursHeroBand
-              weekRangeLabel={weekRangeLabel}
-              onPreviousWeek={onPreviousWeek}
-              onNextWeek={onNextWeek}
-              isNextDisabled={isNextWeekDisabled}
-              isPreviousDisabled={isPreviousWeekDisabled}
-              totalLabel={weekHoursLabel}
-              overtimeLabel={overtimeLabel}
-              carerName={carerName}
-              isPastMember={isPastMember}
-              dayMinutes={dayMinutes}
-              scheduledMinutes={scheduledMinutes}
-              weekStartsOn={weekStartsOn}
-              todayIndex={todayIndex}
-              lead={lead}
-            />
-            {zoneLabel ? (
-              <Caption
-                testID="hours-timezone-note"
-                className="mb-3 text-muted-strong"
-              >
-                {t('lead.timeZoneNote', { zone: zoneLabel })}
-              </Caption>
-            ) : null}
-            {/* F-B1-3: two carers, two pay records, two approvals. One
+      <View className="flex-1">
+        <FlashList
+          testID="hours-week-list"
+          data={dayRows}
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          keyExtractor={row => (row.kind === 'day' ? row.date : row.from)}
+          renderItem={({ item }) =>
+            item.kind === 'empty' ? (
+              <EmptyDaysRow from={item.from} to={item.to} />
+            ) : (
+              <TimeEntryDayRow
+                testID={`hours-day-${item.date}`}
+                date={item.date}
+                entries={entries.filter(
+                  entry => entry.local_date === item.date
+                )}
+                nowMs={nowMs}
+                timeZone={timeZone}
+                viewerUserId={currentUserId}
+                unloggedShifts={unloggedByDate.get(item.date)}
+                onAddHours={
+                  addForCarerId
+                    ? shift =>
+                        openAddHours({
+                          date: shift.local_date,
+                          start: utcIsoToWallClockHHMM(
+                            shift.starts_at,
+                            timeZone
+                          ),
+                          end: utcIsoToWallClockHHMM(shift.ends_at, timeZone),
+                          shiftId: shift.id,
+                        })
+                    : undefined
+                }
+              />
+            )
+          }
+          ListHeaderComponent={
+            <>
+              <HoursHeroBand
+                weekRangeLabel={weekRangeLabel}
+                onPreviousWeek={onPreviousWeek}
+                onNextWeek={onNextWeek}
+                isNextDisabled={isNextWeekDisabled}
+                isPreviousDisabled={isPreviousWeekDisabled}
+                familyName={activeHousehold.household?.name ?? null}
+                carerName={carerName}
+                isPastMember={isPastMember}
+                rateRow={
+                  <PayRateRow
+                    householdId={householdId}
+                    carerId={
+                      selectedCarerId &&
+                      activeNannyIds.includes(selectedCarerId)
+                        ? selectedCarerId
+                        : null
+                    }
+                    viewerRole="parent"
+                    canEdit={!readOnly}
+                    carerName={carerName}
+                  />
+                }
+              />
+              {zoneLabel ? (
+                <Caption
+                  testID="hours-timezone-note"
+                  className="mb-3 text-muted-strong"
+                >
+                  {t('lead.timeZoneNote', { zone: zoneLabel })}
+                </Caption>
+              ) : null}
+              {/* F-B1-3: two carers, two pay records, two approvals. One
                 carer at a time, so the figure above is always the figure
                 the button below approves. A departed carer gets a tab like
                 anyone else — hiding her is what let her hours be summed
                 into someone else's. Hidden entirely when the week has one
                 carer: the single-carer screen is unchanged. */}
-            {weekCarerIds.length > 1 ? (
-              <View
-                testID="hours-carer-switcher"
-                className="mb-3 flex-row rounded-chip bg-muted p-1"
-              >
-                {weekCarerIds.map(id => {
-                  const isSelected = id === selectedCarerId;
-                  // Unselected + her timesheet is 'submitted' — a nudge that
-                  // another carer's week is waiting on this parent, without
-                  // naming it (a status word here would fight the segmented
-                  // control's one-line label). Never on the selected segment
-                  // — she already sees the full StatusPill on the card below.
-                  const hasPendingApproval =
-                    !isSelected &&
-                    weekTimesheets.find(t => carerKeyOf(t) === id)?.status ===
-                      TIMESHEET_STATUSES.SUBMITTED;
-                  return (
-                    <Pressable
-                      key={id}
-                      testID={`hours-carer-tab-${id}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isSelected }}
-                      onPress={() => setPickedCarerId(id)}
-                      className={cn(
-                        'flex-1 flex-row items-center justify-center gap-1.5 rounded-chip px-3 py-3',
-                        isSelected ? 'bg-primary' : 'bg-transparent'
-                      )}
-                    >
-                      <Caption
-                        className={
-                          isSelected
-                            ? 'text-primary-foreground'
-                            : 'text-foreground'
-                        }
-                        weight="medium"
+              {weekCarerIds.length > 1 ? (
+                <View
+                  testID="hours-carer-switcher"
+                  className="mb-3 flex-row rounded-chip bg-muted p-1"
+                >
+                  {weekCarerIds.map(id => {
+                    const isSelected = id === selectedCarerId;
+                    // Unselected + her timesheet is 'submitted' — a nudge that
+                    // another carer's week is waiting on this parent, without
+                    // naming it (a status word here would fight the segmented
+                    // control's one-line label). Never on the selected segment
+                    // — she already sees the full StatusPill on the card below.
+                    const hasPendingApproval =
+                      !isSelected &&
+                      weekTimesheets.find(t => carerKeyOf(t) === id)?.status ===
+                        TIMESHEET_STATUSES.SUBMITTED;
+                    return (
+                      <Pressable
+                        key={id}
+                        testID={`hours-carer-tab-${id}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
+                        onPress={() => setPickedCarerId(id)}
+                        className={cn(
+                          'flex-1 flex-row items-center justify-center gap-1.5 rounded-chip px-3 py-3',
+                          isSelected ? 'bg-primary' : 'bg-transparent'
+                        )}
                       >
-                        {
-                          (
-                            carerSnapshotName(id) ||
-                            memberLabels.roleFallback(HOUSEHOLD_ROLES.NANNY)
-                          ).split(' ')[0]
-                        }
-                      </Caption>
-                      {hasPendingApproval ? (
-                        <View
-                          testID={`hours-carer-tab-${id}-pending-dot`}
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: colors.warning }}
-                        />
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : null}
-            <WeekTotal
-              testID="hours-week-total"
-              timesheetStatus={timesheetStatusForDisplay}
-              showPayBoundary
-              earnings={earnings}
-              earningsRole="parent"
-              earningsReopened={reopened}
-              earningsReopenReason={timesheet?.reopen_reason ?? null}
-              approvedDateLabel={approvedDateLabel}
-              parentViewedNote={parentViewedNote}
-              // Walkthrough fix 1 — the reopen affordance lives in the
-              // summary card, next to the status pill/gross, not below the
-              // day rows. `readOnly` (a helper) never gets a handler, so a
-              // helper never sees `hours-reopen-button` even on an approved
-              // week.
-              onReopenPress={
-                readOnly
-                  ? undefined
-                  : () => {
-                      setReopenRefusal(null);
-                      setIsReopenDialogOpen(true);
-                    }
-              }
-              isReopenPending={reopenTimesheet.isPending}
-              // Daylight P0-3: Approve/Query move from the FlashList footer
-              // (several screens below every day row) into this card, next
-              // to the figure they act on. Every existing gate is preserved
-              // — `isActionable`, `readOnly`, the disabled label swap.
-              primaryAction={
-                readOnly
-                  ? null
-                  : {
-                      testID: 'hours-approve-button',
-                      label: isApproved ? t('approved') : t('approveWeek'),
-                      disabled:
-                        !isActionable ||
-                        !!approveBlockedNote ||
-                        approveTimesheet.isPending,
-                      onPress: () => setIsApproveDialogOpen(true),
-                      // C — the highest-stakes button in the app and it used
-                      // to say nothing about who hears it.
-                      recipient: t('recipient.approve', {
-                        name: approveDialogCarerName,
-                      }),
-                    }
-              }
-              secondaryAction={
-                readOnly
-                  ? null
-                  : {
-                      testID: 'hours-query-button',
-                      label: t('query'),
-                      disabled: !isActionable,
-                      destructive: true,
-                      onPress: () => setIsQuerySheetVisible(true),
-                      recipient: t('recipient.query', {
-                        name: approveDialogCarerName,
-                      }),
-                    }
-              }
-              // D-19: the parent's exit from `queried`, beside Approve. Not
-              // `destructive` — taking a question back un-approves nothing
-              // and erases nothing (the dialog's second sentence).
-              tertiaryAction={
-                readOnly || !isQueried
-                  ? null
-                  : {
-                      testID: 'hours-withdraw-query-button',
-                      label: t('withdrawQuery'),
-                      disabled: withdrawQuery.isPending,
-                      onPress: () => setIsWithdrawDialogOpen(true),
-                    }
-              }
-              weekChanged={weekChanged}
-              actionsNote={
-                readOnly
-                  ? null
-                  : // C3 (docs/CROSS-CUTTING-DEFECT-PATTERNS.md §B): a
-                    // failed timesheet read means `timesheet` is null, same
-                    // as "nothing submitted yet" — this used to say
-                    // "waiting for hours" (naming the wrong party: hers,
-                    // not the read failure) instead of a neutral "we
-                    // couldn't load this".
-                    timesheetQuery.isError
-                    ? t('couldntLoadHours')
-                    : approveBlockedNote
-                      ? approveBlockedNote
-                      : isActionable || isApproved
-                        ? null
-                        : isQueried
-                          ? // A null carerName interpolated into a name slot
-                            // renders a sentence with a hole in it — "Approve
-                            // unlocks once  has logged hours this week." The
-                            // lead line above already forks for exactly this
-                            // (`lead.parent` / `lead.parentNoCarer`); these two
-                            // did not.
-                            carerName
-                            ? t('waitingAfterQuery', { name: carerName })
-                            : t('waitingAfterQueryNoCarer')
-                          : carerName
-                            ? t('waitingForHours', { name: carerName })
-                            : t('waitingForHoursNoCarer')
-              }
-            />
-            {/* §7 fixed order item 4 — gross, breakdown link, staged
+                        <Caption
+                          className={
+                            isSelected
+                              ? 'text-primary-foreground'
+                              : 'text-foreground'
+                          }
+                          weight="medium"
+                        >
+                          {
+                            (
+                              carerSnapshotName(id) ||
+                              memberLabels.roleFallback(HOUSEHOLD_ROLES.NANNY)
+                            ).split(' ')[0]
+                          }
+                        </Caption>
+                        {hasPendingApproval ? (
+                          <View
+                            testID={`hours-carer-tab-${id}-pending-dot`}
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: colors.warning }}
+                          />
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+              <WeekTotal
+                testID="hours-week-total"
+                timesheetStatus={timesheetStatusForDisplay}
+                showPayBoundary
+                earnings={earnings}
+                earningsRole="parent"
+                earningsReopened={reopened}
+                earningsReopenReason={timesheet?.reopen_reason ?? null}
+                approvedDateLabel={approvedDateLabel}
+                parentViewedNote={parentViewedNote}
+                hero={{
+                  totalLabel: weekHoursLabel,
+                  overtimeLabel,
+                  daysWorked,
+                }}
+                progress={progress}
+                lastAddedLabel={lastAddedLabel}
+                onGrossPress={() => setBreakdownWeek(weekStartISO)}
+                // Walkthrough fix 1 — the reopen affordance lives in the
+                // summary card, next to the status pill/gross, not below the
+                // day rows. `readOnly` (a helper) never gets a handler, so a
+                // helper never sees `hours-reopen-button` even on an approved
+                // week.
+                onReopenPress={
+                  readOnly
+                    ? undefined
+                    : () => {
+                        setReopenRefusal(null);
+                        setIsReopenDialogOpen(true);
+                      }
+                }
+                isReopenPending={reopenTimesheet.isPending}
+                // Daylight P0-3 kept Approve/Query in this card; Direction C
+                // moves them to the sticky footer while the week is actionable
+                // or queried, and leaves them here otherwise.
+                primaryAction={readOnly || footerActive ? null : approveAction}
+                secondaryAction={
+                  readOnly || footerActive
+                    ? null
+                    : { ...queryAction, destructive: true }
+                }
+                tertiaryAction={null}
+                weekChanged={weekChanged}
+                actionsNote={footerActive ? null : actionsNote}
+              />
+              <WeekShapeRow
+                dayMinutes={dayMinutes}
+                scheduledMinutes={scheduledMinutes}
+                weekStartsOn={weekStartsOn}
+                todayIndex={todayIndex}
+              />
+              {/* §7 fixed order item 4 — gross, breakdown link, staged
                 adjustment and the settlement that answers it, one card
                 DIRECTLY UNDER THE STATUS CARD (A1/A2). It used to sit in
                 `ListFooterComponent`, and FlashList always paints
@@ -1386,147 +1445,155 @@ export function ParentWeekView({
                 on exactly the week where the figure is disputed. A helper
                 may SEE that the family has paid, and may never record that
                 they have. */}
-            <WeekMoneyCard
-              earnings={earnings ?? null}
-              timesheetStatus={timesheetStatusForDisplay}
-              viewerRole="parent"
-              carerId={timesheet?.carer_id ?? null}
-              carerDisplayName={timesheet?.carer_display_name ?? ''}
-              carerName={carerName}
-              totalMinutes={totalMinutes}
-              earningsError={timesheetQuery.isError}
-              onRetryEarnings={() => void timesheetQuery.refetch()}
-              onPressBreakdown={() => setBreakdownWeek(weekStartISO)}
-              nothingUnusual={timesheet?.nothing_unusual ?? null}
-              paidState={showSettlementHistory ? paidState : null}
-              payments={payments}
-              settlementCurrency={settlementCurrency}
-              paidStateUnknown={paymentsUnknown}
-              onRetryPayments={() => void paymentsQuery.refetch()}
-              dueDate={dueDate}
-              todayISO={todayISO}
-              onPaymentPress={payment => setSelectedPaymentId(payment.id)}
-              onMarkPaidPress={
-                isApproved && !readOnly ? handleOpenRecordPayment : undefined
-              }
-              isMarkPaidDisabled={recordPayment.isPending}
-              adjustment={
-                stagedAdjustment && earningsOk
-                  ? {
-                      amountMinor: stagedAdjustment.amount_minor,
-                      note: stagedAdjustment.note,
-                      currency: earningsOk.currency,
-                    }
-                  : null
-              }
-              // Same read-only contract as `onMarkPaidPress`. Also gated on a
-              // computed gross: an adjustment with no base to adjust is a
-              // number with nothing behind it (docs/11-MONEY.md §4), and the
-              // API refuses it anyway.
-              onAdjustmentPress={
-                !readOnly && isActionable && earnings?.status === 'ok'
-                  ? () => setIsAdjustmentSheetVisible(true)
-                  : undefined
-              }
-            />
-            <WeekQueryThread
-              messages={threadQuery.data?.messages ?? []}
-              currentUserId={currentUserId}
-              timeZone={timeZone}
-              timesheetStatus={timesheetStatusForDisplay}
-              viewerRole="parent"
-              // C — a parent's reply goes to the carer.
-              recipientName={approveDialogCarerName}
-              onSend={handleSendThreadMessage}
-              isSending={addThreadMessage.isPending}
-              sendError={
-                addThreadMessage.error
-                  ? getLocalizedErrorMessage(addThreadMessage.error, tErrors)
-                  : null
-              }
-            />
-          </>
-        }
-        ListFooterComponent={
-          <>
-            {/* Section F — L4 recovery link, first under the day rows
-                (same anatomy as AddMissedHoursCard's CTA). */}
-            {addHoursDraft ? (
-              <Button
-                testID="hours-add-hours-for"
-                variant="ghost"
-                className="self-start px-0"
-                onPress={() => openAddHours(addHoursDraft)}
-              >
-                <Small className="text-primary">
-                  {t('addHoursFor', { name: approveDialogCarerName })}
-                </Small>
-              </Button>
-            ) : null}
-            {/* §7 fixed order item 3 — after day rows, approved-only,
-                read-only so it renders for a helper too. */}
-            <ReimbursementsCard
-              approvedExpenses={approvedExpenses}
-              totalMinor={earningsOk ? earningsOk.reimbursements_minor : null}
-              currency={expensesCurrency}
-              carerName={carerName ?? undefined}
-              settledOn={reimbursementSettledOn}
-              settledAmountMinor={reimbursementSettledAmountMinor}
-              // The one-prop role fork: only this view supplies it, so a
-              // helper (readOnly) and the nanny both get the same card
-              // without the action.
-              onMarkReimbursedPress={
-                !readOnly && settlementCarerId && !settlementsUnknown
-                  ? handleMarkReimbursed
-                  : undefined
-              }
-              isMarkReimbursedDisabled={markReimbursed.isPending}
-              markReimbursedError={
-                markReimbursed.error
-                  ? getLocalizedErrorMessage(markReimbursed.error, tErrors)
-                  : null
-              }
-              settlementUnknown={settlementsUnknown}
-              onRetrySettlements={() => void settlementsQuery.refetch()}
-            />
-            {/* Cross-week record, not gated on this week's approval — a
-                helper reads settlements too, same as ReimbursementsCard. */}
-            <PaymentsEntryRow
-              subtitle={t('payments.subtitleParent')}
-              onPress={() => router.push('/(private)/payments' as Href)}
-            />
-            {showSettlementHistory && timesheet && isApproved ? (
-              <WeekExportAction
-                timesheetId={timesheet.id}
-                weekStartISO={weekStartISO}
-                weekRangeLabel={weekRangeLabel}
-                carerName={approveDialogCarerName}
-                earnings={earningsOk}
-                paidState={paidState}
+              <WeekMoneyCard
+                earnings={earnings ?? null}
+                timesheetStatus={timesheetStatusForDisplay}
+                viewerRole="parent"
+                carerId={timesheet?.carer_id ?? null}
+                carerDisplayName={timesheet?.carer_display_name ?? ''}
+                carerName={carerName}
+                totalMinutes={totalMinutes}
+                earningsError={timesheetQuery.isError}
+                onRetryEarnings={() => void timesheetQuery.refetch()}
+                onPressBreakdown={() => setBreakdownWeek(weekStartISO)}
+                nothingUnusual={timesheet?.nothing_unusual ?? null}
+                paidState={showSettlementHistory ? paidState : null}
+                payments={payments}
+                settlementCurrency={settlementCurrency}
+                paidStateUnknown={paymentsUnknown}
+                onRetryPayments={() => void paymentsQuery.refetch()}
+                dueDate={dueDate}
+                todayISO={todayISO}
+                onPaymentPress={payment => setSelectedPaymentId(payment.id)}
+                onMarkPaidPress={
+                  isApproved && !readOnly ? handleOpenRecordPayment : undefined
+                }
+                isMarkPaidDisabled={recordPayment.isPending}
+                adjustment={
+                  stagedAdjustment && earningsOk
+                    ? {
+                        amountMinor: stagedAdjustment.amount_minor,
+                        note: stagedAdjustment.note,
+                        currency: earningsOk.currency,
+                      }
+                    : null
+                }
+                // Same read-only contract as `onMarkPaidPress`. Also gated on a
+                // computed gross: an adjustment with no base to adjust is a
+                // number with nothing behind it (docs/11-MONEY.md §4), and the
+                // API refuses it anyway.
+                onAdjustmentPress={
+                  !readOnly && isActionable && earnings?.status === 'ok'
+                    ? () => setIsAdjustmentSheetVisible(true)
+                    : undefined
+                }
               />
-            ) : null}
-            {/* Daylight P0-3: the "waiting" explainer and the Approve/Query/
+              <WeekQueryThread
+                messages={threadQuery.data?.messages ?? []}
+                currentUserId={currentUserId}
+                timeZone={timeZone}
+                timesheetStatus={timesheetStatusForDisplay}
+                viewerRole="parent"
+                // C — a parent's reply goes to the carer.
+                recipientName={approveDialogCarerName}
+                onSend={handleSendThreadMessage}
+                isSending={addThreadMessage.isPending}
+                sendError={
+                  addThreadMessage.error
+                    ? getLocalizedErrorMessage(addThreadMessage.error, tErrors)
+                    : null
+                }
+              />
+            </>
+          }
+          ListFooterComponent={
+            <>
+              {/* Section F — L4 recovery link, first under the day rows
+                (same anatomy as AddMissedHoursCard's CTA). */}
+              {addHoursDraft ? (
+                <Button
+                  testID="hours-add-hours-for"
+                  variant="ghost"
+                  className="self-start px-0"
+                  onPress={() => openAddHours(addHoursDraft)}
+                >
+                  <Small className="text-primary">
+                    {t('addHoursFor', { name: approveDialogCarerName })}
+                  </Small>
+                </Button>
+              ) : null}
+              {/* §7 fixed order item 3 — after day rows, approved-only,
+                read-only so it renders for a helper too. */}
+              <ReimbursementsCard
+                approvedExpenses={approvedExpenses}
+                totalMinor={earningsOk ? earningsOk.reimbursements_minor : null}
+                currency={expensesCurrency}
+                carerName={carerName ?? undefined}
+                settledOn={reimbursementSettledOn}
+                settledAmountMinor={reimbursementSettledAmountMinor}
+                // The one-prop role fork: only this view supplies it, so a
+                // helper (readOnly) and the nanny both get the same card
+                // without the action.
+                onMarkReimbursedPress={
+                  !readOnly && settlementCarerId && !settlementsUnknown
+                    ? handleMarkReimbursed
+                    : undefined
+                }
+                isMarkReimbursedDisabled={markReimbursed.isPending}
+                markReimbursedError={
+                  markReimbursed.error
+                    ? getLocalizedErrorMessage(markReimbursed.error, tErrors)
+                    : null
+                }
+                settlementUnknown={settlementsUnknown}
+                onRetrySettlements={() => void settlementsQuery.refetch()}
+              />
+              {/* Cross-week record, not gated on this week's approval — a
+                helper reads settlements too, same as ReimbursementsCard. */}
+              <PaymentsEntryRow
+                subtitle={t('payments.subtitleParent')}
+                onPress={() => router.push('/(private)/payments' as Href)}
+              />
+              {showSettlementHistory && timesheet && isApproved ? (
+                <WeekExportAction
+                  timesheetId={timesheet.id}
+                  weekStartISO={weekStartISO}
+                  weekRangeLabel={weekRangeLabel}
+                  carerName={approveDialogCarerName}
+                  earnings={earningsOk}
+                  paidState={paidState}
+                />
+              ) : null}
+              {/* Daylight P0-3: the "waiting" explainer and the Approve/Query/
                 Withdraw buttons all moved into the summary card above
                 (`WeekTotal`'s `actionsNote`/`primaryAction`/
                 `secondaryAction`/`tertiaryAction`) — next to the figure they
                 act on, not several screens below every day row. The query
                 note itself is no longer rendered anywhere on this side: it
                 is the thread's first message, shown to both. */}
-            {readOnly ? null : (
-              // §6.2 — above the approve actions (which now live in the card).
-              <PendingExpensesRow
-                pendingExpenses={pendingExpenses}
-                onPress={() => setIsExpenseReviewVisible(true)}
-              />
-            )}
-          </>
-        }
-        contentContainerStyle={{
-          ...SCREEN_CONTENT_STYLE,
-          paddingBottom: tabBarScrollPadding,
-        }}
-        accessibilityLabel={t('carerWeek', { name: carerName })}
-      />
+              {readOnly ? null : (
+                // §6.2 — above the approve actions (which now live in the card).
+                <PendingExpensesRow
+                  pendingExpenses={pendingExpenses}
+                  onPress={() => setIsExpenseReviewVisible(true)}
+                />
+              )}
+            </>
+          }
+          contentContainerStyle={{
+            ...SCREEN_CONTENT_STYLE,
+            paddingBottom: tabBarScrollPadding,
+          }}
+          accessibilityLabel={t('carerWeek', { name: carerName })}
+        />
+        {footerActive ? (
+          <HoursActionFooter
+            note={actionsNote}
+            secondary={withdrawAction ?? queryAction}
+            primary={footerPrimary}
+          />
+        ) : null}
+      </View>
 
       <QueryNoteSheet
         visible={isQuerySheetVisible}

@@ -74,7 +74,7 @@
  */
 import { CircleCheck, Clock } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useThemeColors } from '@/lib/design-tokens/useThemeColors';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, type CardTone } from '@/src/components/ui/card';
@@ -86,11 +86,14 @@ import {
   Figure28,
   H3,
   MetadataLabel,
+  SignatureHeroBold,
   Small,
 } from '@/src/components/ui/typography';
-import { formatMoney } from '@/src/lib/money';
+import { formatMoney, formatRate } from '@/src/lib/money';
 import type { TimesheetStatus, WeekEarningsStateResult } from '../types';
-import type { EarningsRole } from './WeekEarningsLine';
+import type { WeekProgress } from '../utils/weekProgress';
+import { type EarningsRole, singleRateSubline } from './WeekEarningsLine';
+import { WeekProgressTracker } from './WeekProgressTracker';
 
 /** A presentational action slot — `WeekTotal` never owns a handler, dialog
  * or mutation; the caller decides what pressing it does. */
@@ -113,6 +116,25 @@ interface WeekTotalAction {
 
 interface WeekTotalProps {
   testID?: string;
+  /**
+   * Direction C — the week's figure, inside the card: pre-formatted hours
+   * total (`hours-total`), optional overtime delta, and the count of days
+   * with hours. The caller omits it while the hours are loading (the
+   * skeleton owns that state).
+   */
+  hero?: {
+    totalLabel: string;
+    overtimeLabel?: string | null;
+    daysWorked: number;
+  } | null;
+  /** The Logged → Opened → Approved → Marked paid tracker (`weekProgress`).
+   * Rendered only once the status is known (`timesheetStatus !== undefined`). */
+  progress?: WeekProgress | null;
+  /** "Last hours added Fri 11 Dec, 18:04" — the newest entry's stamp,
+   * pre-formatted in the household zone. There is no "Sent" (no submit). */
+  lastAddedLabel?: string | null;
+  /** Tapping the gross opens the earnings breakdown. */
+  onGrossPress?: () => void;
   /** Timesheet approval state — drives the card's tone and the status
    * headline. */
   timesheetStatus?: TimesheetStatus | null;
@@ -287,6 +309,10 @@ export function WeekTotal({
   tertiaryAction = null,
   actionsNote = null,
   weekChanged = null,
+  hero = null,
+  progress = null,
+  lastAddedLabel = null,
+  onGrossPress,
 }: WeekTotalProps) {
   const { t } = useTranslation('hours');
   // Locale-key extractor reads the first string literal inside `t(` as the
@@ -321,9 +347,18 @@ export function WeekTotal({
   const smallToneClass =
     tone === 'default' ? 'text-muted-foreground' : 'text-muted-strong';
 
+  const showProgress = !!progress && hasStatus;
+  // The gross is stated ONLY from a server-priced week (docs/11-MONEY.md
+  // §4), and not twice: the nanny's appreciation block already carries it.
+  const showGross = !!earningsOk && !showAppreciation;
+  const rateSubline = earningsOk ? singleRateSubline(earningsOk) : null;
+  const isEmptyWeek = hero?.totalLabel === '0m';
+
   // Nothing to say about the agreement, nothing to do about it — an empty
   // tinted rectangle would be worse than no card at all.
   if (
+    !hero &&
+    !showProgress &&
     !showTimeline &&
     !showHeadline &&
     !showReopenedNote &&
@@ -353,7 +388,10 @@ export function WeekTotal({
         {showHeadline ? (
           <View className="flex-row items-center gap-3">
             {/* v2 §5.2: an L1 card moves ground, type AND iconography — the
-                brand chip is the third channel. `hours` (sage) otherwise. */}
+                brand chip is the third channel. `hours` (sage) otherwise.
+                Direction C draws this as a small pill; kept at H3 on
+                purpose (P0-5: the sentence about who owes what must not be
+                the smallest text in the card). */}
             <IconChip
               testID="hours-status-chip"
               tone={tone === 'attention' ? 'brand' : 'hours'}
@@ -369,6 +407,85 @@ export function WeekTotal({
               )}
             </H3>
           </View>
+        ) : null}
+        {lastAddedLabel ? (
+          <MetadataLabel
+            testID="hours-last-added"
+            className={smallToneClass}
+            tabular
+          >
+            {t('statusCard.lastAdded', { when: lastAddedLabel })}
+          </MetadataLabel>
+        ) : null}
+        {hero ? (
+          <View className="flex-row items-end justify-between gap-3">
+            <View className="shrink">
+              <SignatureHeroBold
+                testID="hours-total"
+                tabular
+                numberOfLines={1}
+                className={isEmptyWeek ? 'text-muted-foreground' : undefined}
+              >
+                {hero.totalLabel}
+              </SignatureHeroBold>
+              {!isEmptyWeek && hero.daysWorked > 0 ? (
+                <Small
+                  testID="hours-days-worked"
+                  className={smallToneClass}
+                  tabular
+                >
+                  {t('statusCard.daysWorked', { count: hero.daysWorked })}
+                </Small>
+              ) : null}
+              {hero.overtimeLabel ? (
+                <MetadataLabel
+                  testID="hours-overtime"
+                  className="text-muted-strong"
+                  tabular
+                >
+                  {hero.overtimeLabel}
+                </MetadataLabel>
+              ) : null}
+              {isEmptyWeek ? (
+                <Small testID="hours-empty-week" className="text-muted-strong">
+                  {t('emptyWeek')}
+                </Small>
+              ) : null}
+            </View>
+            {showGross && earningsOk ? (
+              <Pressable
+                testID="hours-status-gross-pressable"
+                accessibilityRole={onGrossPress ? 'button' : undefined}
+                disabled={!onGrossPress}
+                onPress={onGrossPress}
+                className="items-end"
+              >
+                <Figure28 testID="hours-status-gross" tabular>
+                  {formatMoney(earningsOk.gross_minor, earningsOk.currency)}
+                </Figure28>
+                {rateSubline ? (
+                  <Small
+                    testID="hours-status-rate"
+                    className={smallToneClass}
+                    tabular
+                  >
+                    {t('statusCard.atRate', {
+                      rate: formatRate(
+                        rateSubline.rateMinor,
+                        earningsOk.currency
+                      ),
+                    })}
+                  </Small>
+                ) : null}
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {showProgress && progress ? (
+          <WeekProgressTracker
+            progress={progress}
+            viewerRole={isParentViewer ? 'parent' : 'nanny'}
+          />
         ) : null}
         {/* Appreciation moment (P0-5): appreciation starts with not being
             kept in the dark about her own pay. Money correctness beats

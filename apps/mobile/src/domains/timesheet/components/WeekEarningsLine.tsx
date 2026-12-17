@@ -150,10 +150,11 @@ interface WeekEarningsLineProps {
   nothingUnusual?: boolean | null;
 }
 
-/** "38h 30m × £12.00", or null when the week has no single true rate. */
-function singleRateSubline(
+/** "38h 30m × £12.00", or null when the week has no single true rate.
+ * Also read by `WeekTotal`'s status card ("at £18.00/hr"). */
+export function singleRateSubline(
   earnings: Extract<WeekEarningsStateResult, { status: 'ok' }>
-): { duration: string; rate: string } | null {
+): { duration: string; rate: string; rateMinor: number } | null {
   const priced = earnings.lines.filter(line => line.minutes > 0);
   if (priced.length === 0) return null;
   const first = priced[0];
@@ -167,6 +168,7 @@ function singleRateSubline(
       priced.reduce((sum, line) => sum + line.minutes, 0)
     ),
     rate: formatMoney(first.rate_minor, earnings.currency),
+    rateMinor: first.rate_minor,
   };
 }
 
