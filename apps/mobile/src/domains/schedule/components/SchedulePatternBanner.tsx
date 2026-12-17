@@ -32,7 +32,7 @@ import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Button } from '@/src/components/ui/button';
 import { Card } from '@/src/components/ui/card';
-import { H3, MetadataLabel, Small } from '@/src/components/ui/typography';
+import { Body, MetadataLabel, Small } from '@/src/components/ui/typography';
 import { resolveMemberDisplayName } from '@/src/domains/schedule/utils/memberDisplayName';
 import { relativeDaysAgo } from '@/src/domains/schedule/utils/relativeDaysAgo';
 import { isParentEditorRole } from '@/src/domains/setup/types';
@@ -214,30 +214,34 @@ export function SchedulePatternBanner({
 
   // Only `accepted` is settled — L4, no card surface at all, a bare
   // MetadataLabel line on the ground. Everything else, no pattern included,
-  // still needs a human: L1, an attention-toned Card with an H3 title and a
-  // full-width filled action (docs/design/01-LAWS.md).
+  // still needs a human, so it keeps the attention ground — but Direction C
+  // (D-S3) makes it a compact row under the summary, one per carer: the
+  // message beside a small filled action, not a full-width card band.
   if (pattern?.status !== 'accepted') {
     return (
-      <Card
-        testID="schedule-pattern-banner"
-        tone="attention"
-        className="gap-3 p-4"
-      >
-        <H3 testID="schedule-pattern-banner-status">{message}</H3>
-        {sentAgo ? (
-          <MetadataLabel
-            testID="schedule-pattern-banner-sent-age"
-            className="text-muted-strong"
-          >
-            {sentAgo}
-          </MetadataLabel>
-        ) : null}
-        {canEdit ? (
-          <View>
+      <Card testID="schedule-pattern-banner" tone="attention" className="p-3">
+        <View className="flex-row items-center gap-3">
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Body
+              testID="schedule-pattern-banner-status"
+              weight="semibold"
+              numberOfLines={2}
+            >
+              {message}
+            </Body>
+            {sentAgo ? (
+              <MetadataLabel
+                testID="schedule-pattern-banner-sent-age"
+                className="text-muted-strong"
+              >
+                {sentAgo}
+              </MetadataLabel>
+            ) : null}
+          </View>
+          {canEdit ? (
             <Button
               testID="schedule-pattern-banner-action"
-              size="lg"
-              className="w-full"
+              size="sm"
               accessibilityLabel={`${message}. ${actionLabel}`}
               accessibilityHint={closedReason ?? undefined}
               disabled={closedReason !== null || canWriteHousehold.isLoading}
@@ -245,15 +249,15 @@ export function SchedulePatternBanner({
             >
               {actionLabel}
             </Button>
-            {closedReason ? (
-              <Small
-                testID="schedule-pattern-banner-action-reason"
-                className="mt-2 text-center text-muted-strong"
-              >
-                {closedReason}
-              </Small>
-            ) : null}
-          </View>
+          ) : null}
+        </View>
+        {canEdit && closedReason ? (
+          <Small
+            testID="schedule-pattern-banner-action-reason"
+            className="mt-2 text-muted-strong"
+          >
+            {closedReason}
+          </Small>
         ) : null}
       </Card>
     );

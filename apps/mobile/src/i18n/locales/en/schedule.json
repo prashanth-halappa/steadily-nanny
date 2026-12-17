@@ -187,7 +187,7 @@
     "weekTotal": "{{duration}} scheduled this week",
     "weekTotalAllCarers": "Everyone's hours added together.",
     "statusDraft": "Draft",
-    "statusPending": "Pending",
+    "statusPending": "Asked",
     "statusConfirmed": "Confirmed",
     "statusDeclined": "Declined",
     "statusCancelled": "Cancelled",
@@ -379,8 +379,8 @@
     "expired": "Expired"
   },
   "cover": {
-    "rowPill": "Not booked yet",
-    "rowPillPending": "Pending",
+    "rowPill": "Not booked",
+    "rowPillPending": "Asked",
     "rowMeta": "{{childName}} · {{cause}}",
     "askToCover": "Ask {{carerName}} to start at {{start}}",
     "askSomeoneToCover": "Ask a nanny to cover {{start}} – {{end}}",
@@ -431,7 +431,9 @@
       "heading": "The rest of {{start}} – {{end}}",
       "asked": "{{start}} – {{end}} · asked {{carerName}}",
       "askedNoName": "{{start}} – {{end}} · asked"
-    }
+    },
+    "careNeeded": "Care needed for {{child}} · {{duration}}",
+    "careNeededNoName": "Care needed · {{duration}}"
   },
   "recipient": {
     "sendExtra": "{{name}} gets the request and can accept or turn it down.",
@@ -443,7 +445,9 @@
     "parent_one": "{{name}} is with the children {{count}} day this week.",
     "parent_other": "{{name}} is with the children {{count}} days this week.",
     "parentNoCarer_one": "The children are covered {{count}} day this week.",
-    "parentNoCarer_other": "The children are covered {{count}} days this week."
+    "parentNoCarer_other": "The children are covered {{count}} days this week.",
+    "nannyCount_one": "{{count}} shift",
+    "nannyCount_other": "{{count}} shifts"
   },
   "week": {
     "leadPerCarer_one": "{{name}} {{count}} day",
@@ -456,5 +460,36 @@
     "withdrawnTitle": "{{family}} withdrew your usual week.",
     "endedTitle": "Your usual week with {{family}} has ended.",
     "declinedTitle": "You declined the usual week {{family}} sent."
+  },
+  "shift": {
+    "liveWith": "with {{children}} now",
+    "liveNow": "On the clock now",
+    "clockedInAt": "Clocked in at {{time}}",
+    "replyBy": "Reply by {{date}}, {{time}}",
+    "askMore": "Change or withdraw the ask"
+  },
+  "agenda": {
+    "noShifts": "No shifts",
+    "noCarePlanned": "No care planned",
+    "groupDays_one": "{{count}} day",
+    "groupDays_other": "{{count}} days",
+    "groupPerDay": "{{duration}} a day",
+    "groupExpandHint": "Shows each day"
+  },
+  "summary": {
+    "confirmed": "{{duration}} confirmed",
+    "asked": "{{duration}} asked",
+    "notBooked": "{{duration}} not booked",
+    "nothingPlanned": "No care planned",
+    "noShifts": "No shifts"
+  },
+  "more": {
+    "label": "More schedule options",
+    "viewHeading": "View"
+  },
+  "dayStrip": {
+    "covered": "confirmed",
+    "attention": "needs a look",
+    "none": "nothing planned"
   }
 }

@@ -8,6 +8,89 @@ Owners: `apps/mobile/src/app/(private)/(tabs)/schedule.tsx` (role fork),
 
 ---
 
+## 0. Direction C (as built — supersedes §2 and the row specs below where they differ)
+
+Design source: `project/Hybrid-Schedule.dc.html` (row C). Same Daylight tokens;
+the changes are layout and wording. Nothing was removed — every earlier element
+is still reachable (see the table at the end of this section).
+
+```
+┌ PINNED (testID schedule-controls-bar) — every state, empty/error included
+│  H1 "Schedule" (nanny: "This week" on the current week)   [Today] [⋯] [+] [gear]
+│  family name (Body semibold, primary)                     schedule-family-name
+│  ( ‹ )   "14 – 20 Dec"                       ( › )        schedule-week-prev/label/next
+│          "36h confirmed · 3h asked · 4h not booked"       schedule-week-total
+│  Mon Tue Wed [Thu] Fri Sat Sun  + one status dot each      schedule-day-strip
+├ SCROLLS (list header, schedule-agenda-now)
+│  lead: nanny "N shifts"; parent with 2+ carers the per-carer breakdown;
+│        past member "Read-only · …"                          schedule-lead / -header-read-only
+│  "Everyone's hours added together." (parent, 2+ carers)    schedule-week-total-note
+│  "Your usual week" (nanny)                                  schedule-shifts-usual-week-link
+│  one usual-week row per carer (compact; attention ground unless accepted)
+│  cover-inputs retry                                         schedule-cover-retry
+├ AGENDA (one week)
+│  DayHeader "Thursday · 17 Dec"  Today chip · day total
+│  8:00 │ card "Andrea · 9h"  [Confirmed]       ← time gutter left of every row
+│  5:00 │
+│  live: apricot bar + "Andrea · with Nia now" / "Clocked in at 8:02"
+│  asked cover ask: [Asked] + "Reply by …" + ⋯ → Change / Withdraw the ask
+│  gap: dashed amber card "Not booked" / "Care needed for Nia · 4h" / cause /
+│       slices / [Ask Andrea] [I'm covering this] (+ recipient caption)
+│  "Mon 14 Dec – Wed 16 Dec · 27h" → "Andrea · 3 days / 9h a day" (tap expands)
+│  "Sat 19 Dec – Sun 20 Dec   No care planned"
+│  footer "Show the next week"
+└
+```
+
+**Paging (D-S2).** Every view pages one week with the arrows over the same
+−104 … +12 range. "Today" returns to the current week and scrolls the Agenda to
+today's header. A `focusUncovered` deep link lands on the gap's own week (date
+resolved as a calendar date, never through a zone) and highlights the row; the
+landing applies once, so the arrows still work afterwards.
+
+**⋯ sheet (D-S1, D-S6).** `ScheduleMoreSheet`: the Agenda / Week / Rhythm switch
+(same `calendar-view-*` ids and persisted preference; Rhythm still nanny-only
+with 2+ households) and, for a parent with gaps on screen, the explainer plus
+"Change our care hours" (`schedule-uncovered-explainer`,
+`schedule-uncovered-hours-explainer`).
+
+**Summary (D-S7).** From `weekCoverSummary`; segments at zero are left out.
+Not booked is shown only to a cover viewer whose care hours loaded (never to a
+nanny, never after a failed read). Hidden while loading, on error and for a past
+member — no "0h confirmed" fact without an answer. Same gate for the strip dots
+(green = confirmed, amber = asked or not booked).
+
+**Folds (D-S4).** Two or more consecutive days that each hold exactly one plain
+confirmed/completed shift with the same carer, times, status, kind and children
+fold into one row; a day with an away band, gap, ask, parent cover, live clock,
+short notice or time-off clash never folds, and today never folds. Tapping opens
+the per-day rows (each still opens shift detail). Runs of empty days fold into
+one line: "No care planned" for a parent whose care hours loaded, else "No shifts".
+
+**Status words.** Confirmed / Asked / Not booked (`shifts.statusPending`,
+`cover.rowPillPending` = "Asked"; `cover.rowPill` = "Not booked"). The same keys
+feed Week view's legend, shift detail and the Today card, so the words agree.
+
+**Sub-screens** (shift detail, extra shift, respond, build, usual week, adjust
+sheet) already use the Daylight tokens C is drawn in; they keep their structure
+(D-X2) and pick up the new status words.
+
+| Earlier element | Where it is now |
+|---|---|
+| CalendarViewSwitcher in the bar | ⋯ sheet, same ids |
+| Continuous Agenda (pages above/below) | arrows, same range; "Show the next week" footer kept |
+| NOW block / "Today" jump | list header `schedule-agenda-now`; "Today" button |
+| Week total Figure "Xh scheduled this week" | the summary line, same `schedule-week-total` id |
+| Parent one-carer lead ("X is with the children N days") | replaced by the summary (D-S7) |
+| Gap explainer above the first gap | ⋯ sheet |
+| Change / Withdraw the ask on the row | row ⋯ (and shift detail) |
+| LiveDot | apricot bar, same `schedule-shift-live-<id>` id |
+| Long ask label "Ask X to start at 9:00" | "Ask X"; the time is in the gutter |
+| Gap row icon chip / "Not booked yet" pill | dashed outline + "Not booked" title |
+| Empty day headers | folded "No care planned" / "No shifts" lines |
+
+---
+
 ## 1. Point of view — this screen is the one that is closest to right
 
 Schedule is the app's best-structured surface and the least in need of

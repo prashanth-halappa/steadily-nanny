@@ -187,7 +187,7 @@
     "weekTotal": "{{duration}} programadas esta semana",
     "weekTotalAllCarers": "Las horas de todos sumadas.",
     "statusDraft": "Borrador",
-    "statusPending": "Pendiente",
+    "statusPending": "Pedido",
     "statusConfirmed": "Confirmado",
     "statusDeclined": "Rechazado",
     "statusCancelled": "Cancelado",
@@ -379,8 +379,8 @@
     "expired": "Caducado"
   },
   "cover": {
-    "rowPill": "Aún sin reservar",
-    "rowPillPending": "Pendiente",
+    "rowPill": "Sin reservar",
+    "rowPillPending": "Pedido",
     "rowMeta": "{{childName}} · {{cause}}",
     "askToCover": "Pide a {{carerName}} que empiece a las {{start}}",
     "askSomeoneToCover": "Pide a una niñera que cubra {{start}} – {{end}}",
@@ -431,7 +431,9 @@
       "heading": "El resto de {{start}} – {{end}}",
       "asked": "{{start}} – {{end}} · se lo pediste a {{carerName}}",
       "askedNoName": "{{start}} – {{end}} · pedido"
-    }
+    },
+    "careNeeded": "Cuidado necesario para {{child}} · {{duration}}",
+    "careNeededNoName": "Cuidado necesario · {{duration}}"
   },
   "recipient": {
     "sendExtra": "{{name}} recibe la solicitud y puede aceptarla o rechazarla.",
@@ -443,7 +445,9 @@
     "parent_one": "{{name}} está con los niños {{count}} día esta semana.",
     "parent_other": "{{name}} está con los niños {{count}} días esta semana.",
     "parentNoCarer_one": "Los niños están cubiertos {{count}} día esta semana.",
-    "parentNoCarer_other": "Los niños están cubiertos {{count}} días esta semana."
+    "parentNoCarer_other": "Los niños están cubiertos {{count}} días esta semana.",
+    "nannyCount_one": "{{count}} turno",
+    "nannyCount_other": "{{count}} turnos"
   },
   "week": {
     "leadPerCarer_one": "{{name}} {{count}} día",
@@ -456,5 +460,36 @@
     "withdrawnTitle": "{{family}} retiró tu horario habitual.",
     "endedTitle": "Tu horario habitual con {{family}} ha terminado.",
     "declinedTitle": "Rechazaste el horario habitual que {{family}} envió."
+  },
+  "shift": {
+    "liveWith": "con {{children}} ahora",
+    "liveNow": "Trabajando ahora",
+    "clockedInAt": "Entrada a las {{time}}",
+    "replyBy": "Responder antes del {{date}}, {{time}}",
+    "askMore": "Cambiar o retirar la petición"
+  },
+  "agenda": {
+    "noShifts": "Sin turnos",
+    "noCarePlanned": "Sin cuidado previsto",
+    "groupDays_one": "{{count}} día",
+    "groupDays_other": "{{count}} días",
+    "groupPerDay": "{{duration}} al día",
+    "groupExpandHint": "Muestra cada día"
+  },
+  "summary": {
+    "confirmed": "{{duration}} confirmadas",
+    "asked": "{{duration}} pedidas",
+    "notBooked": "{{duration}} sin reservar",
+    "nothingPlanned": "Sin cuidado previsto",
+    "noShifts": "Sin turnos"
+  },
+  "more": {
+    "label": "Más opciones del horario",
+    "viewHeading": "Vista"
+  },
+  "dayStrip": {
+    "covered": "confirmado",
+    "attention": "requiere atención",
+    "none": "nada previsto"
   }
 }

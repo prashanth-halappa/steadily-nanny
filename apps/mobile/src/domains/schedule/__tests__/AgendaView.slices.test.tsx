@@ -190,7 +190,7 @@ describe('AgendaView partial coverage: "The rest of …" on the remainder card',
     ).toBe('8:00 AM – 9:00 AM · asked Andrea');
     expect(
       textOf(utils.getByTestId(`schedule-uncovered-${key}-slice-0-pill-label`))
-    ).toBe('Pending');
+    ).toBe('Asked');
     // S1: still a full "Not booked yet" card with its actions.
     expect(utils.getByTestId(`schedule-uncovered-ask-${key}`)).toBeTruthy();
     expect(utils.getByTestId(`schedule-uncovered-cover-${key}`)).toBeTruthy();

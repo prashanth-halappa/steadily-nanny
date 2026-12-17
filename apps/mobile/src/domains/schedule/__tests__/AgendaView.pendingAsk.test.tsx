@@ -96,7 +96,7 @@ function ask(overrides: Partial<Shift> = {}): Shift {
 }
 
 function renderRow(shift: Shift, showUncoveredActions = true) {
-  return render(
+  const utils = render(
     <AgendaView
       shifts={[shift]}
       householdId={HOUSEHOLD_ID}
@@ -106,6 +106,10 @@ function renderRow(shift: Shift, showUncoveredActions = true) {
       showUncoveredActions={showUncoveredActions}
     />
   );
+  // D-S5: Change / Withdraw the ask sit behind the row's ⋯.
+  const more = utils.queryByTestId(`schedule-shift-ask-more-${shift.id}`);
+  if (more) fireEvent.press(more);
+  return utils;
 }
 
 describe('AgendaView pending ask actions', () => {

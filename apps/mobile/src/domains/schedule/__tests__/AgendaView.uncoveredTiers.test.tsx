@@ -152,12 +152,18 @@ describe('AgendaView uncovered row tiers (L1 attaches to the group)', () => {
     expect(lateStyle.backgroundColor).toBe(palette.light.card.hex);
     expect(dayTwoStyle.backgroundColor).toBe(palette.light.card.hex);
 
-    // Only the primary row's boxShadow is the prominent (2-layer) one.
+    // Only the primary row's boxShadow is the prominent (2-layer) one; the
+    // quiet rows are flat, outlined cards.
     const shadowLayers = (s: Record<string, unknown>) =>
       Array.isArray(s.boxShadow) ? s.boxShadow.length : 0;
     expect(shadowLayers(earlyStyle)).toBe(2);
-    expect(shadowLayers(lateStyle)).toBe(1);
-    expect(shadowLayers(dayTwoStyle)).toBe(1);
+    expect(shadowLayers(lateStyle)).toBe(0);
+    expect(shadowLayers(dayTwoStyle)).toBe(0);
+    // Direction C: every gap row wears the dashed amber outline.
+    for (const style of [earlyStyle, lateStyle, dayTwoStyle]) {
+      expect(style.borderStyle).toBe('dashed');
+      expect(style.borderColor).toBe(palette.light.warning.hex);
+    }
   });
 
   it('every uncovered row — primary or quiet — still renders all three actions', () => {
@@ -190,10 +196,10 @@ describe('AgendaView uncovered row tiers (L1 attaches to the group)', () => {
         queryByTestId(`schedule-uncovered-ask-${key}-recipient`)
       ).toBeNull();
     }
-    expect(getAllByTestId('schedule-uncovered-explainer')).toHaveLength(1);
-    expect(getAllByTestId('schedule-uncovered-hours-explainer')).toHaveLength(
-      1
-    );
+    // The explainer + "Change our care hours" moved to the header ⋯ sheet
+    // (D-S6) — ScheduleShiftsScreen.test covers it there.
+    expect(queryByTestId('schedule-uncovered-explainer')).toBeNull();
+    expect(getAllByTestId(/^schedule-uncovered-ask-/)).toHaveLength(2);
   });
 
   it('showActions=false hides the buttons on both the primary and quiet rows alike', () => {
@@ -247,41 +253,20 @@ describe('AgendaView uncovered row tiers (L1 attaches to the group)', () => {
     expect(style.backgroundColor).toBe(palette.light.surfaceAttention.hex);
   });
 
-  it('the explainer says the generic part once, directly above the first card that needs action', () => {
+  it('the generic cause line is not repeated on the cards (the ⋯ explainer says it once)', () => {
     const early = makeWindow(
       '2026-08-03T13:00:00.000Z',
       '2026-08-03T17:00:00.000Z'
     );
-    const later = makeWindow(
-      '2026-08-04T13:00:00.000Z',
-      '2026-08-04T17:00:00.000Z'
-    );
-
     const utils = render(
       <AgendaView
         shifts={[]}
         householdId={HOUSEHOLD_ID}
-        weekDates={['2026-08-03', '2026-08-04']}
-        uncoveredByDay={{
-          '2026-08-03': [early],
-          '2026-08-04': [later],
-        }}
+        weekDates={['2026-08-03']}
+        uncoveredByDay={{ '2026-08-03': [early] }}
         showUncoveredActions
       />
     );
-
-    expect(
-      utils.getByText(getNested(scheduleEn, 'cover.explainer'))
-    ).toBeTruthy();
-    const json = JSON.stringify(utils.toJSON());
-    const at = (id: string) => json.indexOf(`"${id}"`);
-    expect(at('schedule-day-2026-08-03')).toBeLessThan(
-      at('schedule-uncovered-explainer')
-    );
-    expect(at('schedule-uncovered-explainer')).toBeLessThan(
-      at(`schedule-uncovered-${uncoveredKey(early)}`)
-    );
-    // The generic cause line moved into the explainer; the cards don't repeat it.
     expect(
       utils.queryByText(getNested(scheduleEn, 'cover.cause.nothingScheduled'))
     ).toBeNull();
@@ -354,38 +339,5 @@ describe('AgendaView uncovered row tiers (L1 attaches to the group)', () => {
     expect(
       withAdjacent.getByTestId(`schedule-uncovered-cover-${key}-recipient`)
     ).toBeTruthy();
-  });
-
-  it('the explainer skips past gaps: it rides the first actionable card from today on, where the list opens', () => {
-    const past = makeWindow(
-      '2020-01-06T13:00:00.000Z',
-      '2020-01-06T17:00:00.000Z'
-    );
-    const future = makeWindow(
-      '2099-01-05T13:00:00.000Z',
-      '2099-01-05T17:00:00.000Z'
-    );
-
-    const utils = render(
-      <AgendaView
-        shifts={[]}
-        householdId={HOUSEHOLD_ID}
-        weekDates={['2020-01-06', '2099-01-05']}
-        uncoveredByDay={{ '2020-01-06': [past], '2099-01-05': [future] }}
-        showUncoveredActions
-      />
-    );
-
-    const json = JSON.stringify(utils.toJSON());
-    const at = (id: string) => json.indexOf(`"${id}"`);
-    expect(utils.getAllByTestId('schedule-uncovered-explainer')).toHaveLength(
-      1
-    );
-    expect(at(`schedule-uncovered-${uncoveredKey(past)}`)).toBeLessThan(
-      at('schedule-uncovered-explainer')
-    );
-    expect(at('schedule-uncovered-explainer')).toBeLessThan(
-      at(`schedule-uncovered-${uncoveredKey(future)}`)
-    );
   });
 });

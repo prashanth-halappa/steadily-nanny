@@ -475,4 +475,13 @@ describe('SchedulePatternBanner surface tiers (P1)', () => {
     expect(action.props.variant).toBe('ghost');
     expect(action.props.size).toBe('sm');
   });
+
+  it('D-S3: a needs-action banner is a compact row — a small action beside the message, never a full-width band', () => {
+    const { getByTestId } = render(
+      <SchedulePatternBanner pattern={null} householdId={HOUSEHOLD_ID} />
+    );
+    const action = getByTestId('schedule-pattern-banner-action');
+    expect(action.props.size).toBe('sm');
+    expect(String(action.props.className ?? '')).not.toContain('w-full');
+  });
 });
