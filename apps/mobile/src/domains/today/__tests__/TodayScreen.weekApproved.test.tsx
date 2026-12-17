@@ -137,6 +137,12 @@ const HOUSEHOLD_ID = 'household-moments-1';
 const NANNY_USER_ID = 'nanny-user-1';
 const VIEWER_ID = 'order-user-1';
 
+// Direction C's greeting reads the profile name; this file renders without
+// a QueryClient, so the greeting falls back to the plain title.
+mock.module('@/src/hooks/queries/useUserProfile', () => ({
+  useUserProfile: () => ({ data: undefined }),
+}));
+
 let TodayScreen: typeof import('../components/TodayScreen').TodayScreen;
 
 function memberJoined(

@@ -44,6 +44,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
+import { useThemeColors } from '@/lib/design-tokens/useThemeColors';
 import { Icon } from '@/lib/icons/iconWithClassName';
 import { Button } from '@/src/components/ui/button';
 import { Card } from '@/src/components/ui/card';
@@ -77,6 +78,7 @@ import { useChildren } from '@/src/hooks/queries/useChildren';
 import { useDayThread } from '@/src/hooks/queries/useDayThread';
 import { useHouseholdLookup } from '@/src/hooks/queries/useHouseholdById';
 import { useRunningTimeEntry } from '@/src/hooks/queries/useRunningTimeEntry';
+import { useShift } from '@/src/hooks/queries/useShift';
 import { useShiftsRange } from '@/src/hooks/queries/useShiftsRange';
 import { useWeekTimeEntries } from '@/src/hooks/queries/useWeekTimeEntries';
 import { getLocalizedErrorMessage } from '@/src/lib/errorLocalization';
@@ -129,6 +131,18 @@ const SCHEDULED_STATUS_SET = new Set<string>(SCHEDULED_SHIFT_STATUSES);
  * phone, notice at the door.
  */
 const DISCARD_ELAPSED_HINT_MS = 10 * 60 * 1000;
+
+/** Share of the clock-in → scheduled-end span already worked, 0–100. */
+export function shiftProgressPercent(
+  clockInAt: string,
+  endsAt: string,
+  nowMs: number
+): number {
+  const start = Date.parse(clockInAt);
+  const span = Date.parse(endsAt) - start;
+  if (!Number.isFinite(span) || span <= 0) return 100;
+  return Math.min(100, Math.max(0, ((nowMs - start) / span) * 100));
+}
 
 function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
@@ -271,6 +285,16 @@ export function ClockInCard({
       ),
     [childrenQuery.data]
   );
+
+  // C hero: "On the clock · with Nia". The same `useShift` read
+  // `useOverdueClockOut` already makes for the entry's matched shift.
+  const runningShift = useShift(entry?.shift_id);
+  const liveChildren = runningShift.data
+    ? childNamesFor(runningShift.data, childNameById, childFullNameById).join(
+        ', '
+      )
+    : '';
+  const colors = useThemeColors();
 
   const weekStart = useMemo(
     () => getWeekStartISO(new Date(), timeZone, weekStartsOn),
@@ -720,11 +744,36 @@ export function ClockInCard({
                   weight="semibold"
                   className="text-highlight"
                 >
-                  {t('onTheClock')}
+                  {liveChildren
+                    ? t('onTheClockWith', { children: liveChildren })
+                    : t('onTheClock')}
                 </Caption>
               )}
             </View>
             <Timer testID="today-live-timer">{elapsed}</Timer>
+            {entry.clock_in_at && shiftEndsAt ? (
+              /* C's since/until bar. A plain View (never an Animated.View
+                 with className — GOLDEN-FIXES #2); it re-renders with the
+                 one-second timer. Clamped: past the end it is simply full,
+                 and the overdue copy above says the rest. */
+              <View
+                testID="today-live-progress"
+                style={{
+                  height: 8,
+                  borderRadius: 4,
+                  overflow: 'hidden',
+                  backgroundColor: colors.border,
+                }}
+              >
+                <View
+                  style={{
+                    height: 8,
+                    width: `${shiftProgressPercent(entry.clock_in_at, shiftEndsAt, Date.now())}%`,
+                    backgroundColor: colors.highlight,
+                  }}
+                />
+              </View>
+            ) : null}
             {entry.clock_in_at ? (
               /* The third part of the chord, converted from an inert caption
                  into the correction affordance — she notices the wrong start
@@ -754,14 +803,33 @@ export function ClockInCard({
                         time: formatClockTime(entry.clock_in_at, timeZone),
                       })}
                 </Small>
-                {canCorrectStart ? (
-                  <Icon
-                    icon={ChevronRight}
-                    size={20}
-                    className="text-muted-foreground"
-                  />
-                ) : null}
+                <View className="flex-row items-center gap-1">
+                  {shiftEndsAt ? (
+                    <Small
+                      testID="today-live-until"
+                      className="text-muted-strong"
+                    >
+                      {t('liveUntil', {
+                        time: formatClockTime(shiftEndsAt, timeZone),
+                      })}
+                    </Small>
+                  ) : null}
+                  {canCorrectStart ? (
+                    <Icon
+                      icon={ChevronRight}
+                      size={20}
+                      className="text-muted-foreground"
+                    />
+                  ) : null}
+                </View>
               </Pressable>
+            ) : null}
+            {/* D-T15: a claim, so only once the server has the entry. An
+                optimistic (offline/unsynced) clock-in is not saved yet. */}
+            {!isOptimisticTimeEntry(entry) ? (
+              <Small testID="today-live-saved" className="text-success-ink">
+                {t('hoursSaved')}
+              </Small>
             ) : null}
             {isMultiHousehold && runningEntryHouseholdName ? (
               <Small className="text-muted-strong">
@@ -782,7 +850,7 @@ export function ClockInCard({
               testID="today-clock-out"
               // The overdue state is the one moment this is the only thing
               // worth doing on the screen, so it stops being a quiet outline.
-              variant={overdue ? 'default' : 'outline'}
+              variant="default"
               label={overdue ? t('clockOutNow') : t('clockOut')}
               isLoading={clockIn.isPending}
               disabled={clockOutBlocked}

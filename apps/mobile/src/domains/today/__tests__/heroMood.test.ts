@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import type { CoverKind } from '../hooks/useTodayCoverRows';
-import { HERO_MOOD_ILLUSTRATION, resolveHeroMood } from '../utils/heroMood';
+import { resolveHeroMood } from '../utils/heroMood';
 
 function rows(...kinds: CoverKind[]) {
   return kinds.map(kind => ({ kind }));
@@ -42,11 +42,5 @@ describe('resolveHeroMood', () => {
     expect(
       resolveHeroMood({ isLive: false, rows: rows('finished', 'live') })
     ).toBe('here');
-  });
-
-  it('maps each mood to its own illustration', () => {
-    expect(HERO_MOOD_ILLUSTRATION.here).toBe('todayHere');
-    expect(HERO_MOOD_ILLUSTRATION.done).toBe('todayDone');
-    expect(HERO_MOOD_ILLUSTRATION.quiet).toBe('todayQuiet');
   });
 });

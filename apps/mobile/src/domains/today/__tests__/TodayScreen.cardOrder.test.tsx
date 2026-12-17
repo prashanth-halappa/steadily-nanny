@@ -155,6 +155,12 @@ mock.module(
 
 const HOUSEHOLD_ID = 'household-order-1';
 
+// Direction C's greeting reads the profile name; this file renders without
+// a QueryClient, so the greeting falls back to the plain title.
+mock.module('@/src/hooks/queries/useUserProfile', () => ({
+  useUserProfile: () => ({ data: undefined }),
+}));
+
 let TodayScreen: typeof import('../components/TodayScreen').TodayScreen;
 /**
  * The signed-in nanny's membership row. `joined_at` is what gates §8.1's
@@ -595,6 +601,46 @@ describe('TodayScreen — the pinned slot holds exactly one thing', () => {
   });
 });
 
+describe('TodayScreen — "Waiting on you" (Direction C)', () => {
+  it('heads what waits on a carer in the feed', () => {
+    mockInboxItems = () => ({
+      items: [{ kind: 'change_request' }],
+      isLoading: false,
+    });
+    mockUseOverdueClockOut.mockImplementation(() => ({
+      overdue: false,
+      clockInAt: '2026-08-10T08:00:00.000Z',
+      shiftEndsAt: null,
+    }));
+    const { tree } = renderScreen('nanny');
+    expect(tree.getByTestId('today-waiting-on-you')).toBeTruthy();
+  });
+
+  it('is not drawn when the only item is already in the slot', () => {
+    mockInboxItems = () => ({
+      items: [{ kind: 'change_request' }],
+      isLoading: false,
+    });
+    const { tree, pinned } = renderScreen('nanny');
+    expect(pinned).toEqual(['needs-attention']);
+    expect(tree.queryByTestId('today-waiting-on-you')).toBeNull();
+  });
+
+  it('is never drawn for a parent, nor with nothing waiting', () => {
+    mockInboxItems = () => ({
+      items: [{ kind: 'change_request' }],
+      isLoading: false,
+    });
+    expect(
+      renderScreen('parent').tree.queryByTestId('today-waiting-on-you')
+    ).toBeNull();
+    mockInboxItems = () => ({ items: [], isLoading: false });
+    expect(
+      renderScreen('nanny').tree.queryByTestId('today-waiting-on-you')
+    ).toBeNull();
+  });
+});
+
 describe('TodayScreen — feed order beneath the slot', () => {
   it('keeps the one-time and attention cards above the routine ones', () => {
     mockInboxItems = () => ({
@@ -613,9 +659,8 @@ describe('TodayScreen — feed order beneath the slot', () => {
 
     const { feed } = renderScreen('nanny');
 
-    expect(feed.indexOf('joined-household')).toBeLessThan(
-      feed.indexOf('needs-attention')
-    );
+    // Direction C: what waits on her first, then her week, then the
+    // handoff, then the quiet feed of one-time cards.
     expect(feed.indexOf('needs-attention')).toBeLessThan(
       feed.indexOf('terms-proposal')
     );
@@ -623,13 +668,16 @@ describe('TodayScreen — feed order beneath the slot', () => {
       feed.indexOf('pending-schedule')
     );
     expect(feed.indexOf('pending-schedule')).toBeLessThan(
-      feed.indexOf('send-my-terms')
-    );
-    expect(feed.indexOf('send-my-terms')).toBeLessThan(
       feed.indexOf('this-week')
     );
     expect(feed.indexOf('this-week')).toBeLessThan(
       feed.indexOf('handoff-chips')
+    );
+    expect(feed.indexOf('handoff-chips')).toBeLessThan(
+      feed.indexOf('joined-household')
+    );
+    expect(feed.indexOf('joined-household')).toBeLessThan(
+      feed.indexOf('send-my-terms')
     );
     // The timer owns the slot, so it must not also sit in the feed.
     expect(feed).not.toContain('clock-in');
@@ -640,15 +688,18 @@ describe('TodayScreen — feed order beneath the slot', () => {
 
     // Successor to InviteWaitingCard: that card hides the instant a nanny is
     // active and this one requires it, so they are mutually exclusive by
-    // construction and share one place in the story. Above the attention
-    // band, below the moments, and never in the slot — it displaces nothing.
+    // construction and share one place in the story. Direction C: in the
+    // quiet feed below the week, never in the slot — it displaces nothing.
     expect(feed).toContain('weekly-hours-not-set');
     expect(pinned).not.toContain('weekly-hours-not-set');
     expect(feed.indexOf('invite-waiting')).toBeLessThan(
       feed.indexOf('weekly-hours-not-set')
     );
-    expect(feed.indexOf('weekly-hours-not-set')).toBeLessThan(
-      feed.indexOf('needs-attention')
+    expect(feed.indexOf('needs-attention')).toBeLessThan(
+      feed.indexOf('weekly-hours-not-set')
+    );
+    expect(feed.indexOf('this-week')).toBeLessThan(
+      feed.indexOf('weekly-hours-not-set')
     );
   });
 
@@ -665,14 +716,17 @@ describe('TodayScreen — feed order beneath the slot', () => {
     expect(feed.indexOf('no-week-yet')).toBeLessThan(feed.indexOf('this-week'));
   });
 
-  it('puts the invite waiting card above the attention band for a parent', () => {
+  it('puts the invite waiting card in the quiet feed for a parent', () => {
     const { feed } = renderScreen('parent');
 
-    // It is a feed card, not a slot rung — it displaces nothing, it just has
-    // to be readable before the attention group rather than under the week.
+    // It is a feed card, not a slot rung — it displaces nothing. Direction
+    // C (D-T1): one-time cards sit below the action card and the week.
     expect(feed.indexOf('invite-waiting')).toBeGreaterThanOrEqual(0);
-    expect(feed.indexOf('invite-waiting')).toBeLessThan(
-      feed.indexOf('needs-attention')
+    expect(feed.indexOf('needs-attention')).toBeLessThan(
+      feed.indexOf('invite-waiting')
+    );
+    expect(feed.indexOf('this-week')).toBeLessThan(
+      feed.indexOf('invite-waiting')
     );
   });
 
@@ -711,9 +765,17 @@ describe('TodayScreen — feed order beneath the slot', () => {
 
   // B5 — JoinedHouseholdCard was complete and tested but no screen mounted
   // it. §8.1: renders once, above everything else in the feed, nanny-only.
-  it('mounts the joined-household card at the top of the feed', () => {
+  // Direction C (D-T1): still mounted, now the first card of the quiet
+  // feed — below what waits on her, her week and the handoff.
+  it('mounts the joined-household card at the top of the quiet feed', () => {
     const { feed } = renderScreen('nanny');
-    expect(feed[0]).toBe('joined-household');
+    expect(feed).toContain('joined-household');
+    expect(feed.indexOf('handoff-chips')).toBeLessThan(
+      feed.indexOf('joined-household')
+    );
+    expect(feed.indexOf('joined-household')).toBeLessThan(
+      feed.indexOf('send-my-terms')
+    );
   });
 
   it('does not mount the joined-household card for a parent', () => {

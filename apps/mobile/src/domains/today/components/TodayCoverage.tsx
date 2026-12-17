@@ -46,10 +46,10 @@ import { Card } from '@/src/components/ui/card';
 import { IconChip } from '@/src/components/ui/icon-chip';
 import { InlineError } from '@/src/components/ui/inline-error';
 import { LiveDot } from '@/src/components/ui/live-dot';
+import { PersonAvatar } from '@/src/components/ui/person-avatar';
 import { SplitTrack } from '@/src/components/ui/split-track';
 import { StatusPill } from '@/src/components/ui/status-pill';
 import {
-  Body,
   Caption,
   H3,
   H4,
@@ -104,12 +104,19 @@ function carerFirstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }
 
-function PlanLineView({
+/**
+ * Direction C's parent status hero for the live line: "{carer} is with
+ * {children}" / "since 8:02 · until 17:00". Apricot (`live`) because a
+ * clock is running; no elapsed timer on the parent side.
+ */
+export function PlanLineView({
   line,
   timeZone,
+  childNameFor,
 }: {
   line: PlanLine;
   timeZone: string;
+  childNameFor: (childId: string) => string;
 }) {
   const { t } = useTranslation('today');
   const testId = line.shiftId
@@ -117,15 +124,31 @@ function PlanLineView({
     : `today-coverage-plan-${line.key}`;
 
   if (line.kind === 'live' && line.startsAt) {
+    const children = (line.childIds ?? [])
+      .map(childNameFor)
+      .filter(name => name.length > 0)
+      .join(', ');
+    const since = formatClockTime(line.liveSince ?? line.startsAt, timeZone);
     return (
-      <Card tone="live" className="gap-2 p-5.5">
-        <View className="flex-row items-center gap-2">
-          <LiveDot testID={`${testId}-dot`} />
-          <Body testID={testId}>
-            {t('coverage.plan.here', {
-              time: formatClockTime(line.liveSince ?? line.startsAt, timeZone),
-            })}
-          </Body>
+      <Card tone="live" className="flex-row items-center gap-3 p-5.5">
+        <PersonAvatar name={line.name} size="md" />
+        <View className="flex-1 gap-0.5">
+          <View className="flex-row items-center gap-2">
+            <LiveDot testID={`${testId}-dot`} />
+            <H4 testID={testId} className="flex-1">
+              {children
+                ? t('coverage.plan.isWith', { name: line.name, children })
+                : t('coverage.plan.isHere', { name: line.name })}
+            </H4>
+          </View>
+          <Small testID={`${testId}-times`} className="text-muted-strong">
+            {line.endsAt
+              ? t('coverage.plan.sinceUntil', {
+                  since,
+                  until: formatClockTime(line.endsAt, timeZone),
+                })
+              : t('coverage.plan.sinceOnly', { since })}
+          </Small>
         </View>
       </Card>
     );
@@ -341,7 +364,12 @@ export function TodayCoverage({
         <SplitTrack testID="today-coverage-day-bar" segments={dayBarSegments} />
       ) : null}
       {state.plan.map(line => (
-        <PlanLineView key={line.key} line={line} timeZone={timeZone} />
+        <PlanLineView
+          key={line.key}
+          line={line}
+          timeZone={timeZone}
+          childNameFor={id => childName(id, householdChildren)}
+        />
       ))}
       {runningLateLines.map(line => (
         <Caption

@@ -152,6 +152,12 @@ const VIEWER_ID = 'parent-user-1';
 const OTHER_PARENT_ID = 'parent-user-2';
 const DEPARTED_ID = 'nanny-user-9';
 
+// Direction C's greeting reads the profile name; this file renders without
+// a QueryClient, so the greeting falls back to the plain title.
+mock.module('@/src/hooks/queries/useUserProfile', () => ({
+  useUserProfile: () => ({ data: undefined }),
+}));
+
 let TodayScreen: typeof import('../components/TodayScreen').TodayScreen;
 
 function departure(

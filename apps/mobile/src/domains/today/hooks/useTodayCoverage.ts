@@ -140,6 +140,8 @@ export interface PlanLine {
   leftAt?: string;
   durationLabel?: string;
   arrivingMinutes?: number;
+  /** The picked shift's children — the parent live hero names them. */
+  childIds?: string[];
 }
 
 function shiftRowKey(shift: Pick<Shift, 'kind' | 'carer_id'>): string {
@@ -155,7 +157,7 @@ function shiftConfirmation(
   return null;
 }
 
-function buildPlanLines(
+export function buildPlanLines(
   rows: CoverRow[],
   shifts: readonly Shift[],
   today: string,
@@ -211,6 +213,7 @@ function buildPlanLines(
       arrivingMinutes: arriving
         ? Math.max(1, Math.round((startMs - nowMs) / 60_000))
         : undefined,
+      childIds: shift?.shift_children?.map(link => link.child_id),
     };
   });
 }

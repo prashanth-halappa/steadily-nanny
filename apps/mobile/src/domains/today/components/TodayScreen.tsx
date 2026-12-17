@@ -12,7 +12,7 @@
  * tab underneath. A test can pin an order; nothing can pin pixels.
  *
  * So the column is: `ScreenWash` → `CrossFamilyStrip` → one ScrollView
- * holding the header (H1, date line, hero art) → `<PinnedSlot>` with at most
+ * holding the header (greeting H1, date line, family switcher) → `<PinnedSlot>` with at most
  * ONE item → the feed. The whole screen scrolls: the pinned slot is
  * "pinned" in the sense of ranking, not position — it is always the FIRST
  * card, never a floating one, so `useTabBarScrollPadding` still applies to
@@ -46,7 +46,7 @@ import { TIMESHEET_STATUSES } from '@steadily-nanny/shared-types/schemas/timeshe
 import { type Href, useRouter } from 'expo-router';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { illustrations } from '@/assets/illustrations';
 import { SCREEN_CONTENT_STYLE, useElevation } from '@/lib/design-tokens';
 import { usePullToRefresh } from '@/lib/layout/usePullToRefresh';
@@ -58,6 +58,7 @@ import { EmptyState } from '@/src/components/ui/empty-state';
 import { LoadingIndicator } from '@/src/components/ui/loading-indicator';
 import { ScreenHeader } from '@/src/components/ui/screen-header';
 import { ScreenWash } from '@/src/components/ui/screen-wash';
+import { Section } from '@/src/components/ui/section';
 import { SettingsHeaderButton } from '@/src/components/ui/settings-header-button';
 import { SkeletonShimmer } from '@/src/components/ui/skeleton-shimmer';
 import { Body, Small } from '@/src/components/ui/typography';
@@ -68,7 +69,6 @@ import {
 } from '@/src/domains/draft';
 import { HouseholdSwitcher } from '@/src/domains/household';
 import {
-  NeedsAttentionCard,
   PendingOfferCard,
   TermsProposalCard,
   useInboxItems,
@@ -93,6 +93,7 @@ import { useHouseholdMembers } from '@/src/hooks/queries/useHouseholdMembers';
 import { useHouseholdTimesheets } from '@/src/hooks/queries/useHouseholdTimesheets';
 import { useIsOnboarded } from '@/src/hooks/queries/useIsOnboarded';
 import { useRecentDepartures } from '@/src/hooks/queries/useRecentDepartures';
+import { useUserProfile } from '@/src/hooks/queries/useUserProfile';
 import { localDateInZone } from '@/src/lib/localDate';
 import { useAuthStore } from '@/src/store/auth';
 import { useTodayCardDismissalStore } from '@/src/store/todayCardDismissalStore';
@@ -103,7 +104,8 @@ import { useTermsGate } from '../hooks/useTermsGate';
 import { useTodayCoverRows } from '../hooks/useTodayCoverRows';
 import { useUncoveredToday } from '../hooks/useUncoveredToday';
 import { resolveAttentionOwner } from '../utils/attentionOwner';
-import { HERO_MOOD_ILLUSTRATION, resolveHeroMood } from '../utils/heroMood';
+import { greetingKey } from '../utils/greeting';
+import { resolveHeroMood } from '../utils/heroMood';
 import { buildJoinedComposition } from '../utils/joinedComposition';
 import { resolveSlotOccupant } from '../utils/slotOccupant';
 import type { TodayLead } from '../utils/todayLead';
@@ -121,6 +123,7 @@ import { MembershipEndedCard } from './MembershipEndedCard';
 import { NannyJoinedMomentCard } from './NannyJoinedMomentCard';
 import { PinnedSlot } from './PinnedSlot';
 import { ThisWeekCard } from './ThisWeekCard';
+import { TodayAttentionCard } from './TodayAttentionCard';
 import { TodayCoverage } from './TodayCoverage';
 import { WeekApprovedCard } from './WeekApprovedCard';
 
@@ -205,6 +208,26 @@ function todayLeadText(
   }
 }
 
+/**
+ * Direction C's H1. Literal keys per branch (the locale-key guard reads the
+ * first literal inside `t()`). No name yet → the plain "Today" title.
+ */
+function todayGreeting(
+  t: (key: string, options?: Record<string, string | number>) => string,
+  args: { name: string; isCarer: boolean; timeZone: string }
+): string {
+  if (!args.name) return t('screenTitle');
+  if (args.isCarer) return t('greeting.hi', { name: args.name });
+  switch (greetingKey(args.timeZone, Date.now())) {
+    case 'greeting.morning':
+      return t('greeting.morning', { name: args.name });
+    case 'greeting.afternoon':
+      return t('greeting.afternoon', { name: args.name });
+    default:
+      return t('greeting.evening', { name: args.name });
+  }
+}
+
 export function TodayScreen() {
   const { t } = useTranslation('today');
   const { t: tSchedule } = useTranslation('schedule');
@@ -221,6 +244,7 @@ export function TodayScreen() {
   const children = useChildren(household?.id);
   const myUserId = useAuthStore(s => s.session?.user?.id);
   const householdMembers = useHouseholdMembers(household?.id);
+  const profile = useUserProfile();
   const isCardDismissed = useTodayCardDismissalStore(s => s.isDismissed);
   const dismissCard = useTodayCardDismissalStore(s => s.dismiss);
   // Wash while someone is on the clock — caller running OR household week
@@ -289,6 +313,22 @@ export function TodayScreen() {
     onClock: clockInAt !== null,
     attentionOwner,
   });
+  // Direction C's "Waiting on you" heading (carers): shown only when at least
+  // one of the cards under it will actually render in the FEED — an item
+  // already in the slot is not waiting below it as well.
+  const hasWaitingInFeed =
+    !isParentView &&
+    !inbox.isLoading &&
+    inbox.items.some(item => {
+      if (item.kind === 'pending_pattern') return true;
+      if (item.kind === 'terms_proposal') {
+        return (
+          slotOccupant !== 'termsProposal' && slotOccupant !== 'blockedClockIn'
+        );
+      }
+      if (item.kind === 'terms_proposal_sent') return false;
+      return slotOccupant !== 'inbox';
+    });
   // Same rows the coverage surface reads, off the same React Query keys, so
   // the hero illustration costs no extra network. Both roles read the whole
   // household's day: a nanny's own shifts are among these rows.
@@ -553,7 +593,7 @@ export function TodayScreen() {
       case 'termsProposal':
         return <TermsProposalCard />;
       case 'inbox':
-        return <NeedsAttentionCard />;
+        return <TodayAttentionCard />;
       case 'blockedClockIn':
         return <ClockInBlockedCard household={household} />;
       case 'membershipEnded':
@@ -600,12 +640,20 @@ export function TodayScreen() {
           // a household that takes no writes with nothing on screen saying so.
           readOnly={isPastMember}
           testID="today-header"
-          title={t('screenTitle')}
+          title={todayGreeting(t, {
+            name: (profile.data?.name ?? '').trim().split(/\s+/)[0] ?? '',
+            isCarer: !isParentView,
+            timeZone: household?.timezone ?? 'UTC',
+          })}
           trailingAction={<SettingsHeaderButton />}
           contextLine={headerDateLine}
           anchor={
             household ? (
               <View className="gap-2">
+                {/* Direction C: the family subtitle. Renders only when there
+                    is more than one household (or a past one) to switch
+                    between — the date line names a lone family. */}
+                <HouseholdSwitcher />
                 {canOpenThisFamily ? (
                   <Pressable
                     testID="today-family-link"
@@ -647,18 +695,6 @@ export function TodayScreen() {
               </View>
             ) : null
           }
-          art={
-            // Transparent PNG on purpose — the wash gradient passes under it.
-            <Image
-              testID={`today-hero-art-${heroMood}`}
-              accessibilityRole="image"
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              source={illustrations[HERO_MOOD_ILLUSTRATION[heroMood]]}
-              style={{ width: 104, height: 104 }}
-              resizeMode="contain"
-            />
-          }
         />
 
         {/* THE slot. One item, first thing in the feed. */}
@@ -670,8 +706,6 @@ export function TodayScreen() {
           <TodayFeedSkeleton />
         ) : household ? (
           <View className="gap-4" style={FEED_STYLE}>
-            <HouseholdSwitcher />
-
             {/* Mid-shift, the pinned slot above holds the RUNNING CLOCK so she
                 can close the entry herself — clock-out is the one write a
                 removed member keeps. The explanation rides beneath it rather
@@ -685,9 +719,89 @@ export function TodayScreen() {
               />
             ) : null}
 
-            {/* §8.1 — once per household, above everything else in the feed:
-                she was not present when the family redeemed her code, and
-                this is the "after" half of that. */}
+            {/* Direction C: the status hero comes before the action card. When
+                the slot holds an action, the hero (parent coverage / nanny
+                clock) is the first thing under it. */}
+            {isParentView &&
+            slotOccupant !== 'coverage' &&
+            slotOccupant !== 'coverageGap' ? (
+              <TodayCoverage
+                householdId={household.id}
+                timeZone={household.timezone}
+                weekStartsOn={household.week_starts_on}
+                householdChildren={children.data ?? []}
+                // A handoff IS a coverage fact (#9's merge), so it folds in
+                // here rather than standing as its own card.
+                footer={handoffCard}
+              />
+            ) : null}
+            {/* Not on a household she was REMOVED from: every write there is
+                refused server-side, so the button would only ever fail. A
+                clock-in button she cannot use is not a smaller version of the
+                block — it is the block denied. */}
+            {activeNanny &&
+            slotOccupant !== 'clockIn' &&
+            slotOccupant !== 'blockedClockIn'
+              ? clockInCard
+              : null}
+
+            {/* The action group: everything that waits on THIS viewer. Each
+                renders nothing unless something genuinely waits. When one of
+                them owns the slot it is NOT mounted again here: two copies of
+                one obligation is the collision the slot exists to end. In the
+                feed they keep their content and CTA at default tone
+                (`usePinnedTone`). A carer reads them under "Waiting on you". */}
+            {hasWaitingInFeed ? (
+              <Section
+                title={t('waitingOnYou.title')}
+                first
+                testID="today-waiting-on-you"
+              >
+                {null}
+              </Section>
+            ) : null}
+            {slotOccupant === 'inbox' ? null : <TodayAttentionCard />}
+            {/* Quiet on every day it is not blocking, which is nearly all of
+                them — it renders nothing at all when there is no live offer
+                he wrote. */}
+            {slotOccupant === 'pendingOffer' ? null : <PendingOfferCard />}
+            {/* Not while blocked: the blocked card IS the review CTA, and a
+                second card about the same unanswered proposal is exactly the
+                collision the pinned slot exists to end. */}
+            {slotOccupant === 'termsProposal' ||
+            slotOccupant === 'blockedClockIn' ? null : (
+              <TermsProposalCard />
+            )}
+            <PendingScheduleCard />
+            {/* The other half of the same fact, for the other side: a week
+                that was never sent. Mutually exclusive with the card above —
+                a `pending` pattern is PendingScheduleCard's to speak for —
+                so the two share this one place in the feed. */}
+            <NoWeekYetCard />
+
+            {/* Parent: "Rest of the week". Carer: "This week" (hours, missed
+                hours, next shifts). */}
+            <ThisWeekCard
+              householdId={household.id}
+              timeZone={household.timezone}
+              weekStartsOn={household.week_starts_on}
+              role={onboarding.role}
+              isPastMember={isPastMember}
+              householdName={household.name ?? t('household:untitledDraft')}
+            />
+
+            {/* Standalone only where there is no coverage surface to fold
+                into: a nanny never has one, and a parent's gap card is in the
+                slot. */}
+            {!isParentView || slotOccupant === 'coverageGap'
+              ? handoffCard
+              : null}
+
+            {/* Direction C (D-T1): the quiet feed. One-time and setup cards,
+                each rendering nothing on an ordinary day, so a normal day
+                still looks like C. None of them is a slot rung. */}
+            {/* §8.1 — once per household: she was not present when the
+                family redeemed her code, and this is the "after" half. */}
             {showJoinedCard ? (
               <JoinedHouseholdCard
                 familyName={household.name ?? t('household:untitledDraft')}
@@ -753,13 +867,6 @@ export function TodayScreen() {
                 timesheetId={latestApprovedTimesheet.id}
               />
             ) : null}
-
-            {/* Both of these render nothing unless something is genuinely
-                waiting on this person — deliberately not empty states. When
-                one of them owns the slot it is NOT mounted again here: two
-                copies of one obligation is the collision the slot exists to
-                end. In the feed they keep their content and CTA at default
-                tone (`usePinnedTone`). */}
             {isParentView && household.state === HOUSEHOLD_STATES.LIVE ? (
               <InviteWaitingCard
                 householdId={household.id}
@@ -768,79 +875,18 @@ export function TodayScreen() {
             ) : null}
             {/* InviteWaitingCard's successor, in its slot: that card hides the
                 instant a nanny is active and this one requires it, so the two
-                are mutually exclusive by construction and the parent's eye
-                lands in the same place at the same point in the story. Feed
-                only, never a slot occupant — nothing decays and nobody is
-                waiting on an answer, so per `attentionOwner`'s module doc it
-                displaces nothing and is therefore not a rung. */}
+                are mutually exclusive by construction. Feed only, never a slot
+                occupant — nothing decays and nobody is waiting on an answer,
+                so per `attentionOwner`'s module doc it is not a rung. */}
             <WeeklyHoursNotSetCard />
-            {slotOccupant === 'inbox' ? null : <NeedsAttentionCard />}
-            {/* Quiet on every day it is not blocking, which is nearly all of
-                them — it renders nothing at all when there is no live offer
-                he wrote. */}
-            {slotOccupant === 'pendingOffer' ? null : <PendingOfferCard />}
-            {/* Not while blocked: the blocked card IS the review CTA, and a
-                second card about the same unanswered proposal is exactly the
-                collision the pinned slot exists to end. */}
-            {slotOccupant === 'termsProposal' ||
-            slotOccupant === 'blockedClockIn' ? null : (
-              <TermsProposalCard />
-            )}
-            <PendingScheduleCard />
-            {/* The other half of the same fact, for the other side: a week
-                that was never sent. Mutually exclusive with the card above —
-                a `pending` pattern is PendingScheduleCard's to speak for —
-                so the two share this one place in the feed. */}
-            <NoWeekYetCard />
 
-            {/* §9.2 — an L3, non-urgent, one-time offer. Below the attention
-                group on purpose, and never a slot occupant. Self-contained —
-                no props, same shape as PendingScheduleCard. */}
+            {/* §9.2 — an L3, non-urgent, one-time offer. Never a slot
+                occupant. Self-contained — no props. */}
             <SendMyTermsCard />
 
             {/* S9 / direction §6 — a second, unrelated one-time offer, same
-                shape as the one above it: self-contained, feed-only, never a
-                slot occupant. */}
+                shape as the one above it: self-contained, feed-only. */}
             <EmergencyContactPromptCard />
-
-            {/* Not on a household she was REMOVED from: every write there is
-                refused server-side, so the button would only ever fail. */}
-            {/* A clock-in button she cannot use is not a smaller version of
-                the block — it is the block denied. */}
-            {activeNanny &&
-            slotOccupant !== 'clockIn' &&
-            slotOccupant !== 'blockedClockIn'
-              ? clockInCard
-              : null}
-
-            <ThisWeekCard
-              householdId={household.id}
-              timeZone={household.timezone}
-              weekStartsOn={household.week_starts_on}
-              role={onboarding.role}
-              isPastMember={isPastMember}
-              householdName={household.name ?? t('household:untitledDraft')}
-            />
-
-            {isParentView &&
-            slotOccupant !== 'coverage' &&
-            slotOccupant !== 'coverageGap' ? (
-              <TodayCoverage
-                householdId={household.id}
-                timeZone={household.timezone}
-                weekStartsOn={household.week_starts_on}
-                householdChildren={children.data ?? []}
-                // A handoff IS a coverage fact (#9's merge), so it folds in
-                // here rather than standing as its own card.
-                footer={handoffCard}
-              />
-            ) : null}
-
-            {/* Standalone only where there is no coverage surface to fold
-                into: a nanny never has one, and a parent's is in the slot. */}
-            {!isParentView || slotOccupant === 'coverageGap'
-              ? handoffCard
-              : null}
           </View>
         ) : null}
 

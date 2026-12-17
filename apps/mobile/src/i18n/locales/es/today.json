@@ -76,7 +76,11 @@
       "youCovering": "Tú estás con ellos de {{start}} a {{end}}.",
       "parentCovering": "{{parentName}} está con ellos de {{start}} a {{end}}.",
       "runningLate": "{{name}} avisa de que va con retraso.",
-      "parentCoveringNanny": "Un familiar está con ellos de {{start}} a {{end}}. Tu día empieza a las {{end}} como estaba previsto."
+      "parentCoveringNanny": "Un familiar está con ellos de {{start}} a {{end}}. Tu día empieza a las {{end}} como estaba previsto.",
+      "isWith": "{{name}} está con {{children}}",
+      "isHere": "{{name}} está aquí",
+      "sinceUntil": "desde las {{since}} · hasta las {{until}}",
+      "sinceOnly": "desde las {{since}}"
     },
     "status": {
       "confirmed": "Confirmado",
@@ -344,5 +348,33 @@
     "save": "Guardar hora de entrada",
     "futureStartError": "La hora de entrada no puede estar en el futuro.",
     "differentDayError": "La hora de entrada tiene que ser del mismo día en que fichaste."
+  },
+  "greeting": {
+    "morning": "Buenos días, {{name}}",
+    "afternoon": "Buenas tardes, {{name}}",
+    "evening": "Buenas noches, {{name}}",
+    "hi": "Hola, {{name}}"
+  },
+  "onTheClockWith": "Estás en horario · con {{children}}",
+  "liveUntil": "Hasta las {{time}}",
+  "hoursSaved": "Tus horas se guardan sobre la marcha",
+  "restOfWeek": {
+    "title": "Resto de la semana",
+    "scheduleLink": "Horario",
+    "notBooked": "Sin reservar",
+    "asked": "Pedido",
+    "noCare": "Sin cuidado previsto",
+    "askCarer": "Pedir a {{name}}",
+    "askSomeone": "Pedir a alguien",
+    "row": "{{start}}–{{end}} · {{name}}"
+  },
+  "waitingOnYou": {
+    "title": "Pendiente de ti"
+  },
+  "approveWeek": {
+    "title": "Aprobar la semana",
+    "fromCarer": "de {{name}}",
+    "atRate": "a {{rate}}/h",
+    "cta": "Revisar y aprobar"
   }
 }
