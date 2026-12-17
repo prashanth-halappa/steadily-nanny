@@ -3,7 +3,8 @@
 Reads with [`01-LAWS.md`](./01-LAWS.md) and [`00-FOUNDATIONS.md`](./00-FOUNDATIONS.md).
 
 Owner: `apps/mobile/src/app/(private)/settings/index.tsx` and its sibling
-pushed screens under `src/app/(private)/settings/`.
+pushed screens under `src/app/(private)/settings/`; its row shapes, per-carer
+groups and emergency-contact row live in `src/domains/settings/components/`.
 
 **Settings is not a tab.** WP-C gave the fourth tab to the Inbox and pushed
 Settings behind the `header-settings` gear that every root screen carries
@@ -48,19 +49,18 @@ four sections with no visual differentiation between "change my name" and
 ```
 ┌ ScreenWash kind="brand"                                absoluteFill
 │
-│  ┌ HERO BAND ─────────────────────── no card, on the wash
-│  │  BackButton "< Back"    testID settings-back
-│  │  H1 "Settings"                            32/40/600
-│  │  ┌ identity row ─────────────────────────────────
-│  │  │ PersonAvatar 48    H4 "Sara Ahmed"       foreground
-│  │  │                    Small "sara@…"        mutedStrong
-│  │  │                    StatusPill neutral "Parent"
-│  │  └────────────────────────────────────────────────
-│  └──────────────────────────────────────────────────
+│  BackButton "< Back"    testID settings-back
+│  H1 "Settings"                            32/40/600
+│  ┌ IDENTITY CARD (Card tone=default, lifted) ─────────────
+│  │ PersonAvatar 48  H4 "Sara Ahmed"            ┌ switcher ┐
+│  │                  Small "sara@…" mutedStrong │ (>1 hh)  │
+│  │                  Small "Parent · The Ahmed family"
+│  │ tap (settings-identity) → /settings/edit-name
+│  └────────────────────────────────────────────────────────
 │
 │  gap 24 between groups, 0 between rows within a group
 │
-│  GROUP  "Your household"    MetadataLabel eyebrow, mutedForeground
+│  GROUP  "People" / "Care" / one per carer / "Pay"  (role-scoped, §2.2)
 │    └ grouped card: one bg-card, radius-card, one elevation.card,
 │      rows inside at 52pt, separated by light — no dividers
 │
@@ -115,15 +115,40 @@ putting Account above Language. v2 makes one further move: **Household goes
 first for anyone who has one.** It is the only group a person visits more than
 once a month.
 
+Direction C (Hybrid) regroups the role-scoped rows. Group headings are
+sentence case (`Section`), never the mock's uppercase (FOUNDATIONS §4.1).
+**No route path moved** — push links land on every one of them.
+
+Parent (owner / co-parent):
+
+| Group | Rows (testID → route) | Chip |
+|---|---|---|
+| **People** (`settings-household-section`) | Children · names (`settings-manage-children` → `/settings/children`); Invites · "N waiting" (`settings-invite-codes` → `/settings/invites`, whose CTA `invites-screen-cta` opens `/settings/invite` in every state — the old "Invite someone" row merged here); "Who to call if they can't reach you" · name or "Not added" (`settings-emergency-contact` → `EmergencyContactSheet`, prefilled); Household (`settings-manage-household` → `/settings/household`) | `people` rose |
+| **Care** (`settings-care-section`) | Usual week (`settings-usual-week` → `/(private)/schedule/usual-week`); Holidays (`settings-household-holidays`); Days away (`settings-household-closures` → `/settings/household-closures`) | `schedule` lavender |
+| **One per active carer** (nanny or helper; heading = her name, `settings-carer-group-{userId}`) | Availability and time off (`settings-carer-{userId}` → `/settings/carer/{userId}`: availability, time off, pay, remove) | `schedule` |
+| **Carers** — only with no active carer or a failed members read (`settings-carers-section`) | Nanny availability (`settings-view-availability`), Nanny time off (`settings-view-time-off`) — kept because those screens still hold past carers' records | `schedule` |
+| **Pay** (`settings-pay-section`) | Pay and rate · "In Hours & pay" (`settings-pay` → `/settings/pay`) — a pointer; the route stays | `hours` sage |
+
+Nanny / helper (no C mockup; same grouping, every gate kept):
+
+| Group | Rows | Gate |
+|---|---|---|
+| **People** (`settings-household-section`) | This family (`settings-this-family`); Invites (`settings-draft-invites`) | Invites: draft-author nanny only |
+| **Work** (`settings-work-section`) | Availability (`settings-manage-availability`), Time off (`settings-request-time-off`), Holidays (`settings-household-holidays`) | Availability + Time off: `hasActiveMembership`; Holidays: nanny only. Section hidden when it has no row |
+| **Pay** | Pay and rate (`settings-my-pay` → `/settings/my-pay`) | nanny only — a helper has no pay |
+
+Every role:
+
 | Group | Rows | Chip |
 |---|---|---|
-| **Your household** | Household switcher, children, invite, household settings, pay, carer availability, carer time off, closures, join a household | `schedule` lavender, except pay → `hours` sage |
-| **Account** | Name, time & timezone, notifications | `brand` plum |
+| **Account** | Name (`settings-name-row`), Notifications, Time & calendar, Join another family (`settings-join-household`, outside every role arm) | `brand` plum |
 | **Language** | segmented control (§2.3) | — |
 | **Legal & help** | Privacy, terms, get help | `people` rose |
 
-Nanny/helper household group: availability, my pay (nanny only), time off, join
-a household. Same chips.
+Row values are facts: each shows the 60×14 skeleton while its read is in
+flight and is omitted on error ("Not added" never renders while the household
+is loading or failed). The emergency-contact row label never says
+"emergency" (the sheet's rule; `02-VOICE.md`).
 
 ### 2.3 Language
 
@@ -161,14 +186,15 @@ smallest, faintest text in the sheet.
 
 ## 4. Personas
 
-The role fork at `:250–337` is correct. Parents get the household-management
-rows; nannies and helpers get availability, time off, and (nanny only) my pay.
-The join-a-household row sits **outside** the fork deliberately — every role can
+The role fork is correct. Parents get the household-management
+rows; nannies and helpers get availability, time off, and (nanny only) my pay
+(§2.2 has the full table). The join-a-household row sits **outside** the fork
+deliberately (Account group) — every role can
 be invited by a second family, and without that row an invite code has nowhere
 to be typed (`:325–330`). Keep the comment; it is load-bearing.
 
-Persona-visible differences in v2: none beyond the row sets. Both roles get the
-same identity hero, the same grouping, the same chips.
+Persona-visible differences: none beyond the row sets. Every role gets the
+same identity card, the same grouping, the same chips.
 
 ---
 

@@ -20,11 +20,29 @@ import { fireEvent, waitFor } from '@testing-library/react-native';
 import { useAuthStore } from '@/src/store/auth';
 import { renderWithProviders } from '@/src/test-utils';
 
-const screenPath = join(__dirname, '../index.tsx');
+// Direction C split the row shapes and the per-carer / emergency-contact
+// rows into domains/settings; the route file still composes them first, so
+// index-based ORDER assertions below read the route's own source.
+const screenPaths = [
+  join(__dirname, '../index.tsx'),
+  join(__dirname, '../../../../domains/settings/components/SettingsRows.tsx'),
+  join(__dirname, '../../../../domains/settings/components/CarerGroups.tsx'),
+  join(
+    __dirname,
+    '../../../../domains/settings/components/EmergencyContactRow.tsx'
+  ),
+];
+const invitesScreenPath = join(
+  __dirname,
+  '../../../../domains/setup/components/InvitesScreen.tsx'
+);
 let screenSource: string;
+let invitesScreenSource: string;
 
 beforeAll(async () => {
-  screenSource = await Bun.file(screenPath).text();
+  const parts = await Promise.all(screenPaths.map(p => Bun.file(p).text()));
+  screenSource = parts.join('\n');
+  invitesScreenSource = await Bun.file(invitesScreenPath).text();
 });
 
 describe('SettingsScreen', () => {
@@ -57,11 +75,17 @@ describe('SettingsScreen', () => {
     expect(screenSource).toContain('SETUP_ROLES.HELPER');
   });
 
+  // Direction C merged "Invite someone" and "Invite codes" into ONE row to
+  // /settings/invites. The merged-away path must survive there: the invites
+  // screen's shell CTA renders in every state (loading, error, empty, one
+  // code, many) and opens /settings/invite.
   it('wires a parent path to manage children and invite someone', () => {
     expect(screenSource).toContain('settings-manage-children');
     expect(screenSource).toContain('/settings/children');
-    expect(screenSource).toContain('settings-invite-nanny');
-    expect(screenSource).toContain('/settings/invite');
+    expect(screenSource).toContain('settings-invite-codes');
+    expect(screenSource).toContain("router.push('/settings/invites'");
+    expect(invitesScreenSource).toContain('ctaLabel=');
+    expect(invitesScreenSource).toContain("'/(private)/settings/invite'");
   });
 
   it('wires a parent-only path to household settings', () => {
@@ -177,13 +201,16 @@ describe('SettingsScreen', () => {
   it('wires a parent-only "Pay & terms" row', () => {
     expect(screenSource).toContain('settings-pay');
     expect(screenSource).toContain("router.push('/settings/pay'");
-    expect(screenSource).toContain("t('pay:title')");
+    // Direction C: a pointer row ("Pay and rate · In Hours & pay") — the
+    // route stays because push links land on it.
+    expect(screenSource).toContain("t('settings:rows.payAndRate')");
+    expect(screenSource).toContain("t('settings:rows.payInHours')");
   });
 
   it('wires a nanny-only "My pay" row, gated on the exact role (not the shared nanny/helper branch)', () => {
     expect(screenSource).toContain('settings-my-pay');
     expect(screenSource).toContain("router.push('/settings/my-pay'");
-    expect(screenSource).toContain("t('pay:myPay.title')");
+    expect(screenSource).toContain("t('settings:rows.payAndRate')");
     expect(screenSource).toContain('onboarding.role === SETUP_ROLES.NANNY');
   });
 
@@ -202,7 +229,7 @@ describe('SettingsScreen', () => {
   it('offers join-another-household to EVERY role, outside the parent/carer ternary', () => {
     expect(screenSource).toContain('settings-join-household');
     expect(screenSource).toContain("router.push('/settings/join-household'");
-    expect(screenSource).toContain("t('household:invite.joinTitle')");
+    expect(screenSource).toContain("t('settings:rows.joinAnotherFamily')");
     // A co-parent invited by a second family needs this as much as a nanny
     // does, so the row must sit AFTER both role arms close, not inside
     // either one. Indentation-agnostic (unlike a literal `</>\n  )}` match):
@@ -292,14 +319,15 @@ describe('SettingsScreen', () => {
   });
 
   it('keeps This family and (nanny) Household holidays ungated by isPastMember — they still show her something of her own', () => {
-    // household-holidays appears twice (parent arm + nanny arm); the nanny
-    // arm's occurrence, immediately after settings-my-pay, must not sit
-    // behind a past-member gate the way availability/time-off do.
+    // household-holidays appears twice (parent Care group + nanny Work
+    // group); the nanny occurrence sits after her This family row. Its gate
+    // is the role, never membership — the render test for a removed nanny
+    // below proves it still shows.
     expect(screenSource).toContain('settings-this-family');
     expect(screenSource).toContain('settings-my-pay');
     const nannyHolidaysIdx = screenSource.indexOf(
       'settings-household-holidays',
-      screenSource.indexOf('settings-my-pay')
+      screenSource.indexOf('settings-this-family')
     );
     expect(nannyHolidaysIdx).toBeGreaterThan(-1);
   });

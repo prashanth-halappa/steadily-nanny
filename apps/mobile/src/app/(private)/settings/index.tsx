@@ -18,16 +18,14 @@ import {
   Banknote,
   Bell,
   CalendarClock,
+  CalendarDays,
   CalendarOff,
-  ChevronRight,
   Clock,
   DoorClosed,
-  ExternalLink,
   FileText,
   HelpCircle,
   Home,
   KeyRound,
-  type LucideIcon,
   PartyPopper,
   Shield,
   User,
@@ -39,29 +37,35 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 import { AnimatedPressable } from '@/lib/animations';
 import { SCREEN_CONTENT_STYLE, spacing } from '@/lib/design-tokens';
-import { Icon } from '@/lib/icons/iconWithClassName';
 import { usePullToRefresh } from '@/lib/layout/usePullToRefresh';
 import { cn } from '@/lib/utils';
 import { BottomSheetBase } from '@/src/components/custom/BottomSheetBase';
 import { BackButton } from '@/src/components/ui/back-button';
 import { Button } from '@/src/components/ui/button';
 import { Card } from '@/src/components/ui/card';
-import { IconChip, type IconChipTone } from '@/src/components/ui/icon-chip';
 import { Input } from '@/src/components/ui/input';
 import { PersonAvatar } from '@/src/components/ui/person-avatar';
 import { ScreenWash } from '@/src/components/ui/screen-wash';
 import { Section } from '@/src/components/ui/section';
 import { SkeletonShimmer } from '@/src/components/ui/skeleton-shimmer';
-import { StatusPill } from '@/src/components/ui/status-pill';
 import { Text } from '@/src/components/ui/text';
 import { Body, H1, H3, H4, Small } from '@/src/components/ui/typography';
 import { appIdentity } from '@/src/config/appIdentity';
 import { HouseholdSwitcher } from '@/src/domains/household';
 import { resolveCarerName } from '@/src/domains/schedule/utils/memberDisplayName';
+import { CarerGroups } from '@/src/domains/settings/components/CarerGroups';
+import { EmergencyContactRow } from '@/src/domains/settings/components/EmergencyContactRow';
+import {
+  SettingsExternalRow,
+  SettingsNavRow,
+} from '@/src/domains/settings/components/SettingsRows';
 import { SETUP_ROLES } from '@/src/domains/setup/types';
 import { useDeleteAccount } from '@/src/hooks/mutations/useDeleteAccount';
 import { useUpdatePreferredLocale } from '@/src/hooks/mutations/useUpdatePreferredLocale';
+import { useActiveHousehold } from '@/src/hooks/queries/useActiveHousehold';
+import { useChildren } from '@/src/hooks/queries/useChildren';
 import { useHasActiveMembership } from '@/src/hooks/queries/useHasActiveMembership';
+import { useHouseholdInvites } from '@/src/hooks/queries/useHouseholdInvites';
 import { useHouseholdMembers } from '@/src/hooks/queries/useHouseholdMembers';
 import { useIsOnboarded } from '@/src/hooks/queries/useIsOnboarded';
 import { useUserProfile } from '@/src/hooks/queries/useUserProfile';
@@ -75,79 +79,6 @@ import { useThemeColors } from '~/lib/design-tokens/useThemeColors';
 const PRIVACY_URL = `https://${appIdentity.associatedDomain}/privacy`;
 const TERMS_URL = `https://${appIdentity.associatedDomain}/terms`;
 const HELP_URL = 'mailto:ops@jettohq.com';
-
-// Row height: 52, not the 44 touch minimum — a 14-row screen at the bare
-// minimum reads as cramped (docs/design/01-LAWS.md).
-const ROW_MIN_HEIGHT = 52;
-
-function SettingsNavRow({
-  testID,
-  label,
-  icon,
-  tone,
-  value,
-  valuePending,
-  onPress,
-}: {
-  testID: string;
-  label: string;
-  icon: LucideIcon;
-  tone: IconChipTone;
-  value?: string;
-  valuePending?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <AnimatedPressable testID={testID} onPress={onPress}>
-      <View
-        className="flex-row items-center gap-3 px-4"
-        style={{ minHeight: ROW_MIN_HEIGHT }}
-      >
-        <IconChip tone={tone} icon={icon} size="sm" />
-        <Body className="flex-1 text-foreground">{label}</Body>
-        {valuePending ? (
-          <SkeletonShimmer
-            testID={`${testID}-value-skeleton`}
-            width={60}
-            height={14}
-          />
-        ) : value ? (
-          <Small className="text-muted-foreground" numberOfLines={1}>
-            {value}
-          </Small>
-        ) : null}
-        <Icon icon={ChevronRight} size={20} className="text-muted-foreground" />
-      </View>
-    </AnimatedPressable>
-  );
-}
-
-function SettingsExternalRow({
-  testID,
-  label,
-  icon,
-  tone,
-  onPress,
-}: {
-  testID: string;
-  label: string;
-  icon: LucideIcon;
-  tone: IconChipTone;
-  onPress: () => void;
-}) {
-  return (
-    <AnimatedPressable testID={testID} onPress={onPress}>
-      <View
-        className="flex-row items-center gap-3 px-4"
-        style={{ minHeight: ROW_MIN_HEIGHT }}
-      >
-        <IconChip tone={tone} icon={icon} size="sm" />
-        <Body className="flex-1 text-foreground">{label}</Body>
-        <Icon icon={ExternalLink} size={18} className="text-muted-foreground" />
-      </View>
-    </AnimatedPressable>
-  );
-}
 
 export default function SettingsScreen() {
   const { t } = useTranslation();
@@ -254,6 +185,25 @@ export default function SettingsScreen() {
     onboarding.role === SETUP_ROLES.PARENT ||
     onboarding.role === SETUP_ROLES.NANNY ||
     onboarding.role === SETUP_ROLES.HELPER;
+  const showCarerGroups =
+    onboarding.role === SETUP_ROLES.NANNY ||
+    onboarding.role === SETUP_ROLES.HELPER;
+
+  // Parent-only row values. Each is a fact, so each shows a skeleton while
+  // its read is in flight and nothing at all on error
+  // (docs/design/screens-settings.md §5). `isLoading`, not `isPending`: the
+  // reads are disabled for every other role and must not skeleton forever.
+  const isParent = onboarding.role === SETUP_ROLES.PARENT;
+  const parentHouseholdId = isParent
+    ? (onboarding.householdId ?? undefined)
+    : undefined;
+  const children = useChildren(parentHouseholdId);
+  const childNames = (children.data ?? []).map(c => c.name).join(', ');
+  const invites = useHouseholdInvites(parentHouseholdId);
+  const waitingInvites = (invites.data ?? []).filter(
+    i => i.status === 'pending'
+  ).length;
+  const { household } = useActiveHousehold();
 
   return (
     <View className="flex-1 bg-background">
@@ -269,10 +219,9 @@ export default function SettingsScreen() {
           onPress={() => router.back()}
           label={t('common:back')}
         />
-        {/* Hero band — no card, on the wash. The identity block used to sit
-            mid-list in muted grey (docs/design/01-LAWS.md) — the one genuinely
-            brand-level thing on the screen was the only block not in plum.
-            This move inverts that back the right way round. */}
+        {/* Direction C: the H1, then ONE lifted identity card — avatar,
+            name, email, "Role · Family", and the household switcher. The
+            card itself opens edit-name (the Name row in Account stays too). */}
         <H1>{t('settings:title')}</H1>
 
         {showIdentitySkeleton ? (
@@ -280,154 +229,230 @@ export default function SettingsScreen() {
             className="mt-4 flex-row items-center gap-3"
             testID="settings-identity-skeleton"
           >
-            <SkeletonShimmer width={44} height={44} borderRadius={22} />
+            <SkeletonShimmer width={48} height={48} borderRadius={24} />
             <View className="flex-1 gap-2">
               <SkeletonShimmer width="60%" height={18} />
               <SkeletonShimmer width="40%" height={14} />
             </View>
           </View>
         ) : showIdentity ? (
-          <View
-            className="mt-4 flex-row items-center gap-3"
-            testID="settings-identity"
-          >
-            <PersonAvatar
-              name={identityName}
-              colour={member?.colour ?? undefined}
-              size="md"
-            />
-            <View className="flex-1 gap-1">
-              <H4 testID="settings-identity-name">{identityName}</H4>
-              {savedName && accountEmail ? (
-                <Small className="text-muted-strong">{accountEmail}</Small>
-              ) : null}
-              {onboarding.role ? (
-                <StatusPill
-                  testID="settings-role"
-                  variant="cancelled"
-                  label={t(`settings:role.${onboarding.role}`)}
-                />
-              ) : null}
+          <Card tone="default" className="mt-4 p-0">
+            <View className="flex-row items-center gap-3 px-4 py-3.5">
+              <AnimatedPressable
+                testID="settings-identity"
+                accessibilityRole="button"
+                onPress={() => router.push('/settings/edit-name' as Href)}
+                style={{ flex: 1 }}
+              >
+                <View className="flex-row items-center gap-3">
+                  <PersonAvatar
+                    name={identityName}
+                    colour={member?.colour ?? undefined}
+                    size="md"
+                  />
+                  <View className="flex-1 gap-0.5">
+                    <H4 testID="settings-identity-name">{identityName}</H4>
+                    {savedName && accountEmail ? (
+                      <Small className="text-muted-strong">
+                        {accountEmail}
+                      </Small>
+                    ) : null}
+                    {onboarding.role ? (
+                      <Small
+                        testID="settings-role"
+                        className="text-muted-foreground"
+                      >
+                        {household?.name
+                          ? t('settings:identity.roleLine', {
+                              role: t(`settings:role.${onboarding.role}`),
+                              household: household.name,
+                            })
+                          : t(`settings:role.${onboarding.role}`)}
+                      </Small>
+                    ) : null}
+                  </View>
+                </View>
+              </AnimatedPressable>
+              {/* Renders nothing for one household (every parent, most
+                  nannies) — see HouseholdSwitcher's header comment. */}
+              <View testID="settings-identity-switch">
+                <HouseholdSwitcher />
+              </View>
             </View>
-          </View>
+          </Card>
         ) : null}
 
         <View className="mt-8">
-          {/* Household goes first for anyone who has one — it is the only
-              group a person visits more than once a month
-              (docs/design/01-LAWS.md). */}
-          {showHouseholdSection ? (
-            <Section
-              title={t('settings:household')}
-              first
-              testID="settings-household-section"
-            >
-              {/* Renders nothing for one household (every parent, most
-                  nannies) — see HouseholdSwitcher's header comment. Its own
-                  pill styling doesn't fit the row geometry below, so it sits
-                  above the card rather than inside it. */}
-              <HouseholdSwitcher />
-              <Card tone="default" className="overflow-hidden p-0">
-                {onboarding.role === SETUP_ROLES.PARENT ? (
-                  <>
+          {/* Role-scoped groups first for anyone who has a household — they
+              are the only rows a person visits more than once a month
+              (docs/design/01-LAWS.md). `settings-household-section` is the
+              People group's id for every role. */}
+          {onboarding.role === SETUP_ROLES.PARENT ? (
+            <>
+              <Section
+                title={t('settings:groups.people')}
+                first
+                testID="settings-household-section"
+              >
+                <Card tone="default" className="overflow-hidden p-0">
+                  <SettingsNavRow
+                    testID="settings-manage-children"
+                    label={t('household:children.manageTitle')}
+                    icon={Users}
+                    tone="people"
+                    value={childNames || undefined}
+                    valuePending={children.isLoading}
+                    onPress={() => router.push('/settings/children' as Href)}
+                  />
+                  {/* Was two rows: "Invite someone" (/settings/invite) and
+                      "Invite codes" (/settings/invites). One row now; the
+                      invites screen's CTA (`invites-screen-cta`, every
+                      state) opens /settings/invite. */}
+                  <SettingsNavRow
+                    testID="settings-invite-codes"
+                    label={t('settings:rows.invites')}
+                    icon={UserPlus}
+                    tone="people"
+                    value={
+                      waitingInvites > 0
+                        ? t('settings:rows.invitesWaiting', {
+                            count: waitingInvites,
+                          })
+                        : undefined
+                    }
+                    valuePending={invites.isLoading}
+                    onPress={() => router.push('/settings/invites' as Href)}
+                  />
+                  <EmergencyContactRow />
+                  <SettingsNavRow
+                    testID="settings-manage-household"
+                    label={t('settings:rows.household')}
+                    icon={Home}
+                    tone="people"
+                    onPress={() => router.push('/settings/household' as Href)}
+                  />
+                </Card>
+              </Section>
+
+              <Section
+                title={t('settings:groups.care')}
+                testID="settings-care-section"
+              >
+                <Card tone="default" className="overflow-hidden p-0">
+                  <SettingsNavRow
+                    testID="settings-usual-week"
+                    label={t('settings:rows.usualWeek')}
+                    icon={CalendarDays}
+                    tone="schedule"
+                    onPress={() =>
+                      router.push('/(private)/schedule/usual-week' as Href)
+                    }
+                  />
+                  <SettingsNavRow
+                    testID="settings-household-holidays"
+                    label={t('household:holidays.manageTitle')}
+                    icon={PartyPopper}
+                    tone="schedule"
+                    onPress={() =>
+                      router.push('/settings/household-holidays' as Href)
+                    }
+                  />
+                  <SettingsNavRow
+                    testID="settings-household-closures"
+                    label={t('settings:rows.daysAway')}
+                    icon={DoorClosed}
+                    tone="schedule"
+                    onPress={() =>
+                      router.push('/settings/household-closures' as Href)
+                    }
+                  />
+                </Card>
+              </Section>
+
+              <CarerGroups
+                members={members.data}
+                isPending={members.isLoading}
+                isError={members.isError}
+              />
+
+              {/* A pointer: pay also lives in Hours & pay, but this route is
+                  where push links land, so the row and route both stay. */}
+              <Section
+                title={t('settings:groups.pay')}
+                testID="settings-pay-section"
+              >
+                <Card tone="default" className="overflow-hidden p-0">
+                  <SettingsNavRow
+                    testID="settings-pay"
+                    label={t('settings:rows.payAndRate')}
+                    icon={Banknote}
+                    tone="hours"
+                    value={t('settings:rows.payInHours')}
+                    onPress={() => router.push('/settings/pay' as Href)}
+                  />
+                </Card>
+              </Section>
+            </>
+          ) : showCarerGroups ? (
+            <>
+              <Section
+                title={t('settings:groups.people')}
+                first
+                testID="settings-household-section"
+              >
+                <Card tone="default" className="overflow-hidden p-0">
+                  {/* S9 / direction §4 — her map of where she works: the
+                      family's address and who to call, above everything
+                      else on the screen. */}
+                  <SettingsNavRow
+                    testID="settings-this-family"
+                    label={t('household:thisFamily.navLabel')}
+                    icon={Home}
+                    tone="people"
+                    onPress={() => router.push('/settings/this-family' as Href)}
+                  />
+                  {/* The nanny who AUTHORED a draft household is its write
+                      authority — the server says so (`assertWriteRoleOrDraft
+                      Author`), the client did not: both invite rows sat in
+                      the parent-only arm, so the ONE place in the app she
+                      could invite a family was a single button on the draft
+                      home. When that button was disabled she had no route at
+                      all, which is exactly where a real nanny got stuck.
+                      Draft-only: a nanny inside somebody's live family
+                      invites nobody. */}
+                  {isDraftAuthorNanny ? (
                     <SettingsNavRow
-                      testID="settings-manage-children"
-                      label={t('household:children.manageTitle')}
-                      icon={Users}
-                      tone="schedule"
-                      onPress={() => router.push('/settings/children' as Href)}
-                    />
-                    <SettingsNavRow
-                      testID="settings-invite-nanny"
-                      label={t('household:invite.manageTitle')}
+                      testID="settings-draft-invites"
+                      label={t('settings:rows.invites')}
                       icon={UserPlus}
-                      tone="schedule"
-                      onPress={() => router.push('/settings/invite' as Href)}
-                    />
-                    <SettingsNavRow
-                      testID="settings-invite-codes"
-                      label={t('household:invites.title')}
-                      icon={UserPlus}
-                      tone="schedule"
+                      tone="people"
                       onPress={() => router.push('/settings/invites' as Href)}
                     />
-                    <SettingsNavRow
-                      testID="settings-manage-household"
-                      label={t('household:householdSettings.manageTitle')}
-                      icon={Home}
-                      tone="schedule"
-                      onPress={() => router.push('/settings/household' as Href)}
-                    />
-                    <SettingsNavRow
-                      testID="settings-pay"
-                      label={t('pay:title')}
-                      icon={Banknote}
-                      tone="hours"
-                      onPress={() => router.push('/settings/pay' as Href)}
-                    />
-                    <SettingsNavRow
-                      testID="settings-view-availability"
-                      label={t('settings:carerAvailability')}
-                      icon={CalendarClock}
-                      tone="schedule"
-                      onPress={() =>
-                        router.push('/settings/carer-availability' as Href)
-                      }
-                    />
-                    <SettingsNavRow
-                      testID="settings-view-time-off"
-                      label={t('settings:carerTimeOff')}
-                      icon={CalendarOff}
-                      tone="schedule"
-                      onPress={() =>
-                        router.push('/settings/household-time-off' as Href)
-                      }
-                    />
-                    <SettingsNavRow
-                      testID="settings-household-closures"
-                      label={t('household:closures.manageTitle')}
-                      icon={DoorClosed}
-                      tone="schedule"
-                      onPress={() =>
-                        router.push('/settings/household-closures' as Href)
-                      }
-                    />
-                    <SettingsNavRow
-                      testID="settings-household-holidays"
-                      label={t('household:holidays.manageTitle')}
-                      icon={PartyPopper}
-                      tone="schedule"
-                      onPress={() =>
-                        router.push('/settings/household-holidays' as Href)
-                      }
-                    />
-                  </>
-                ) : (
-                  <>
-                    {/* S9 / direction §4 — her map of where she works: the
-                        family's address and who to call, above everything
-                        else on the screen. */}
-                    <SettingsNavRow
-                      testID="settings-this-family"
-                      label={t('household:thisFamily.navLabel')}
-                      icon={Home}
-                      tone="schedule"
-                      onPress={() =>
-                        router.push('/settings/this-family' as Href)
-                      }
-                    />
+                  ) : null}
+                </Card>
+              </Section>
+
+              {/* Rendered only when it has a row: a helper with no live
+                  family anywhere has none of the three. */}
+              {hasActiveMembership || onboarding.role === SETUP_ROLES.NANNY ? (
+                <Section
+                  title={t('settings:groups.work')}
+                  testID="settings-work-section"
+                >
+                  <Card tone="default" className="overflow-hidden p-0">
                     {/* Nobody reads an availability she can no longer offer,
-                        so the row would only dead-end her — but the fact that
-                        decides it is "does she work for ANYONE", not
-                        `onboarding.isPastMember`. `carer_availability` carries
-                        no household id: it is ONE availability shared across
-                        every family, and `isPastMember` answers only for the
-                        household the switcher resolved. A nanny with one ended
-                        family and one live one reads as a past member whenever
-                        the ended one resolves, and this row was hidden from
-                        her while she was still working four days a week.
-                        Household holidays and My pay below stay either way:
-                        they still show her something of her own. */}
+                        so the row would only dead-end her — but the fact
+                        that decides it is "does she work for ANYONE", not
+                        `onboarding.isPastMember`. `carer_availability`
+                        carries no household id: it is ONE availability
+                        shared across every family, and `isPastMember`
+                        answers only for the household the switcher
+                        resolved. A nanny with one ended family and one live
+                        one reads as a past member whenever the ended one
+                        resolves, and this row was hidden from her while she
+                        was still working four days a week. Household
+                        holidays and My pay stay either way: they still show
+                        her something of her own. */}
                     {hasActiveMembership ? (
                       <SettingsNavRow
                         testID="settings-manage-availability"
@@ -439,58 +464,17 @@ export default function SettingsScreen() {
                         }
                       />
                     ) : null}
-                    {/* Nanny only — a helper has no access to pay at all
-                        (docs/TIER0-CX-SPEC.md §8 "Helper role"). */}
-                    {onboarding.role === SETUP_ROLES.NANNY ? (
-                      <>
-                        <SettingsNavRow
-                          testID="settings-my-pay"
-                          label={t('pay:myPay.title')}
-                          icon={Banknote}
-                          tone="hours"
-                          onPress={() =>
-                            router.push('/settings/my-pay' as Href)
-                          }
-                        />
-                        <SettingsNavRow
-                          testID="settings-household-holidays"
-                          label={t('household:holidays.manageTitle')}
-                          icon={PartyPopper}
-                          tone="schedule"
-                          onPress={() =>
-                            router.push('/settings/household-holidays' as Href)
-                          }
-                        />
-                      </>
-                    ) : null}
-                    {/* The nanny who AUTHORED a draft household is its write
-                        authority — the server says so (`assertWriteRoleOrDraft
-                        Author`), the client did not: both invite rows sit in
-                        the parent-only arm above, so the ONE place in the app
-                        she could invite a family was a single button on the
-                        draft home. When that button was disabled she had no
-                        route at all, which is exactly where a real nanny got
-                        stuck. Draft-only: a nanny inside somebody's live
-                        family invites nobody. */}
-                    {isDraftAuthorNanny ? (
-                      <SettingsNavRow
-                        testID="settings-draft-invites"
-                        label={t('household:invites.title')}
-                        icon={UserPlus}
-                        tone="schedule"
-                        onPress={() => router.push('/settings/invites' as Href)}
-                      />
-                    ) : null}
                     {/* Same reasoning as Availability above, and the same
                         fact underneath: `POST /v1/time-off` is user-scoped —
                         time off is requested by the PERSON, not by one
                         household. A nanny with no live family anywhere would
-                        only dead-end here; the two-family nanny needs this row
-                        to book a week off from the family she still works for.
-                        ponytail: TimeOffScreen's OWN refusal still reads
-                        `onboarding.isPastMember`, so she reaches it and is
-                        told read-only when the ended household is the resolved
-                        one. That gate wants the same fact this row now uses. */}
+                        only dead-end here; the two-family nanny needs this
+                        row to book a week off from the family she still
+                        works for. ponytail: TimeOffScreen's OWN refusal
+                        still reads `onboarding.isPastMember`, so she reaches
+                        it and is told read-only when the ended household is
+                        the resolved one. That gate wants the same fact this
+                        row now uses. */}
                     {hasActiveMembership ? (
                       <SettingsNavRow
                         testID="settings-request-time-off"
@@ -502,31 +486,45 @@ export default function SettingsScreen() {
                         }
                       />
                     ) : null}
-                  </>
-                )}
-                {/* OUTSIDE the role ternary on purpose — every role can be
-                    invited by a second family (a carer working for two
-                    households, a co-parent joining one). Without this row
-                    that invite code has nowhere to be typed:
-                    `/onboarding/code` is sealed off the moment
-                    `useIsOnboarded` says onboarded. Last in the group
-                    because it is an occasional action, not a daily one. */}
-                <SettingsNavRow
-                  testID="settings-join-household"
-                  label={t('household:invite.joinTitle')}
-                  icon={KeyRound}
-                  tone="schedule"
-                  onPress={() =>
-                    router.push('/settings/join-household' as Href)
-                  }
-                />
-              </Card>
-            </Section>
+                    {/* Nanny only (helpers never had it); ungated by
+                        membership — still hers to read. */}
+                    {onboarding.role === SETUP_ROLES.NANNY ? (
+                      <SettingsNavRow
+                        testID="settings-household-holidays"
+                        label={t('household:holidays.manageTitle')}
+                        icon={PartyPopper}
+                        tone="schedule"
+                        onPress={() =>
+                          router.push('/settings/household-holidays' as Href)
+                        }
+                      />
+                    ) : null}
+                  </Card>
+                </Section>
+              ) : null}
+
+              {/* Nanny only — a helper has no access to pay at all
+                  (docs/TIER0-CX-SPEC.md §8 "Helper role"). */}
+              {onboarding.role === SETUP_ROLES.NANNY ? (
+                <Section
+                  title={t('settings:groups.pay')}
+                  testID="settings-pay-section"
+                >
+                  <Card tone="default" className="overflow-hidden p-0">
+                    <SettingsNavRow
+                      testID="settings-my-pay"
+                      label={t('settings:rows.payAndRate')}
+                      icon={Banknote}
+                      tone="hours"
+                      value={t('settings:rows.payInHours')}
+                      onPress={() => router.push('/settings/my-pay' as Href)}
+                    />
+                  </Card>
+                </Section>
+              ) : null}
+            </>
           ) : null}
 
-          {/* Account before Language — the finding called out Language
-              outranking Account. Time + OS notifications live here;
-              identity moved to the hero band above. */}
           <Section
             title={t('settings:account')}
             first={!showHouseholdSection}
@@ -543,18 +541,30 @@ export default function SettingsScreen() {
                 onPress={() => router.push('/settings/edit-name' as Href)}
               />
               <SettingsNavRow
+                testID="settings-notifications"
+                label={t('settings:notifications')}
+                icon={Bell}
+                tone="brand"
+                onPress={() => router.push('/settings/notifications' as Href)}
+              />
+              <SettingsNavRow
                 testID="settings-time"
                 label={t('settings:time.menuLabel')}
                 icon={Clock}
                 tone="brand"
                 onPress={() => router.push('/settings/time' as Href)}
               />
+              {/* OUTSIDE every role arm on purpose — every role can be
+                  invited by a second family (a carer working for two
+                  households, a co-parent joining one). Without this row that
+                  invite code has nowhere to be typed: `/onboarding/code` is
+                  sealed off the moment `useIsOnboarded` says onboarded. */}
               <SettingsNavRow
-                testID="settings-notifications"
-                label={t('settings:notifications')}
-                icon={Bell}
+                testID="settings-join-household"
+                label={t('settings:rows.joinAnotherFamily')}
+                icon={KeyRound}
                 tone="brand"
-                onPress={() => router.push('/settings/notifications' as Href)}
+                onPress={() => router.push('/settings/join-household' as Href)}
               />
             </Card>
           </Section>

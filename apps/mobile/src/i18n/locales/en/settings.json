@@ -36,7 +36,6 @@
     "helper": "Helper"
   },
   "notifications": "Notifications",
-  "household": "Your household",
   "deleteAccount": "Delete account",
   "deleteAccountConfirmTitle": "Delete your account?",
   "deleteAccountConfirmBody": "This permanently deletes your account and profile. It does not delete your household's shared records — hours worked and approved timesheets stay in that history for the other people in your household. This action cannot be undone.",
@@ -180,5 +179,29 @@
       "schedule_pattern_withdrawn": "Usual week withdrawn",
       "terms_proposal_reminder": "Terms reminder"
     }
+  },
+  "groups": {
+    "people": "People",
+    "care": "Care",
+    "work": "Work",
+    "pay": "Pay",
+    "carers": "Carers"
+  },
+  "identity": {
+    "roleLine": "{{role}} · {{household}}"
+  },
+  "rows": {
+    "invites": "Invites",
+    "invitesWaiting_one": "{{count}} waiting",
+    "invitesWaiting_other": "{{count}} waiting",
+    "emergencyContact": "Who to call if they can't reach you",
+    "notAdded": "Not added",
+    "household": "Household",
+    "usualWeek": "Usual week",
+    "daysAway": "Days away",
+    "availabilityAndTimeOff": "Availability and time off",
+    "payAndRate": "Pay and rate",
+    "payInHours": "In Hours & pay",
+    "joinAnotherFamily": "Join another family"
   }
 }

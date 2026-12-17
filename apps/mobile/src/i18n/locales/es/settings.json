@@ -36,7 +36,6 @@
     "helper": "Ayudante"
   },
   "notifications": "Notificaciones",
-  "household": "Tu hogar",
   "deleteAccount": "Eliminar cuenta",
   "deleteAccountConfirmTitle": "¿Eliminar tu cuenta?",
   "deleteAccountConfirmBody": "Esto elimina permanentemente tu cuenta y tu perfil. No elimina los registros compartidos de tu hogar: las horas trabajadas y las hojas de horas aprobadas permanecen en ese historial para las demás personas de tu hogar. Esta acción no se puede deshacer.",
@@ -180,5 +179,29 @@
       "schedule_pattern_withdrawn": "Horario habitual retirado",
       "terms_proposal_reminder": "Recordatorio de condiciones"
     }
+  },
+  "groups": {
+    "people": "Personas",
+    "care": "Cuidado",
+    "work": "Trabajo",
+    "pay": "Pago",
+    "carers": "Quien cuida"
+  },
+  "identity": {
+    "roleLine": "{{role}} · {{household}}"
+  },
+  "rows": {
+    "invites": "Invitaciones",
+    "invitesWaiting_one": "{{count}} pendiente",
+    "invitesWaiting_other": "{{count}} pendientes",
+    "emergencyContact": "A quién llamar si no te localizan",
+    "notAdded": "Sin añadir",
+    "household": "Hogar",
+    "usualWeek": "Semana habitual",
+    "daysAway": "Días fuera",
+    "availabilityAndTimeOff": "Disponibilidad y ausencias",
+    "payAndRate": "Pago y tarifa",
+    "payInHours": "En Horas y pago",
+    "joinAnotherFamily": "Unirte a otra familia"
   }
 }
