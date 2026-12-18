@@ -635,12 +635,13 @@ describe('InboxScreen — Direction C segments', () => {
     expect(getByTestId('inbox-section-done')).toBeTruthy();
   });
 
-  it('names the one person everything waiting is waiting on', () => {
+  it('keeps the segment label short and names the one person in the section', () => {
     withItems([onThem]);
-    const { getByText } = render(<InboxScreen />);
-    expect(
-      getByText(/segments\.withCount.*segments\.onThem.*Andrea/)
-    ).toBeTruthy();
+    const { getByText, queryByText, getByTestId } = render(<InboxScreen />);
+    expect(getByText(/segments\.withCount.*segments\.onThem/)).toBeTruthy();
+    expect(queryByText(/segments\.onThem.*Andrea/)).toBeNull();
+    fireEvent.press(getByTestId('inbox-segment-on-them'));
+    expect(getByText(/sections\.onThem.*Andrea/)).toBeTruthy();
   });
 
   it('shows the per-segment empty copy, and the caught-up state on On you', () => {

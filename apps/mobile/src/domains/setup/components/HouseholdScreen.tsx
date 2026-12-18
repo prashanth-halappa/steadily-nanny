@@ -26,7 +26,7 @@ import {
   HOUSEHOLD_STATES,
 } from '@steadily-nanny/shared-types/schemas/household.schema';
 import { type Href, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type TextInput, View } from 'react-native';
 import { FieldError } from '@/src/components/ui/field-error';
@@ -57,8 +57,8 @@ import { useAuthStore } from '@/src/store/auth';
 import { useSetupProgressStore } from '@/src/store/setupProgress';
 
 export function HouseholdScreen() {
-  const phoneRef = useRef<TextInput>(null);
-  const householdNameRef = useRef<TextInput>(null);
+  const phoneRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const householdNameRef = useRef<ComponentRef<typeof TextInput>>(null);
   const router = useRouter();
   const { t } = useTranslation('household');
   const session = useAuthStore(s => s.session);
