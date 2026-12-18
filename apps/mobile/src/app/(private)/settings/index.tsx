@@ -253,7 +253,12 @@ export default function SettingsScreen() {
                   <View className="flex-1 gap-0.5">
                     <H4 testID="settings-identity-name">{identityName}</H4>
                     {savedName && accountEmail ? (
-                      <Small className="text-muted-strong">
+                      <Small
+                        testID="settings-identity-email"
+                        numberOfLines={1}
+                        ellipsizeMode="middle"
+                        className="text-muted-strong"
+                      >
                         {accountEmail}
                       </Small>
                     ) : null}

@@ -50,6 +50,12 @@ describe('SettingsScreen', () => {
     expect(screenSource).toContain('settings-delete-account');
   });
 
+  it('keeps a long account email on one line, ellipsized in the middle', () => {
+    expect(screenSource).toMatch(
+      /settings-identity-email"\s+numberOfLines=\{1\}\s+ellipsizeMode="middle"/
+    );
+  });
+
   it('confirms deletion through the useDeleteAccount mutation hook', () => {
     expect(screenSource).toContain('useDeleteAccount');
   });
