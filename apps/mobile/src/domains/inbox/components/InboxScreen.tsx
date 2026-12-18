@@ -125,7 +125,7 @@ export function InboxScreen() {
     only === undefined
       ? t('segments.onOthers')
       : only
-        ? t('segments.onThem', { name: only })
+        ? t('segments.onThem')
         : t('segments.onFamily');
   const waitingSection =
     only === undefined

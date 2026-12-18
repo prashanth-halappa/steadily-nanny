@@ -679,7 +679,9 @@ export function ScheduleShiftsScreen({
       ) : null}
       <View className="flex-row items-center gap-2">
         <View className="min-w-0 flex-1">
-          <H1>{heading}</H1>
+          <H1 numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+            {heading}
+          </H1>
           <Body
             testID="schedule-family-name"
             weight="semibold"

@@ -102,7 +102,8 @@ describe('AgendaView source', () => {
   // side by side, settings demoted to a self-start ghost link rather than a
   // third full-width action.
   it('B2: both tiers put ask + cover side by side; the loud tier fills Ask', () => {
-    expect(agendaSource).toContain('flex-row gap-2');
+    // side by side while they fit, wrapping (never clipping) in a narrow card
+    expect(agendaSource).toContain('flex-row flex-wrap gap-2');
     expect(agendaSource).toContain(
       "variant={isLoud ? undefined : 'secondary'}"
     );

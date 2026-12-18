@@ -191,7 +191,7 @@
   },
   "segments": {
     "onYou": "On you",
-    "onThem": "On {{name}}",
+    "onThem": "On them",
     "onFamily": "On the family",
     "onOthers": "On others",
     "done": "Done",

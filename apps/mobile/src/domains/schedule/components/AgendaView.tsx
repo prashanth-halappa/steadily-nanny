@@ -521,8 +521,8 @@ function UncoveredRow({
         {showActions && !awaiting ? (
           // "Ask {carer}" is the filled act on the loud gap; "I'm covering
           // this" sits beside it (D-S6). The quiet tier keeps both, quieter.
-          <View className="flex-row gap-2">
-            <View className="flex-1">
+          <View className="flex-row flex-wrap gap-2">
+            <View style={{ flexGrow: 1, flexBasis: 128 }}>
               <RestrictedActionButton
                 testID={`schedule-uncovered-ask-${key}`}
                 size="sm"
@@ -532,7 +532,7 @@ function UncoveredRow({
                 onPress={() => router.push(extraHref)}
               />
             </View>
-            <View className="flex-1 gap-1">
+            <View className="gap-1" style={{ flexGrow: 1, flexBasis: 128 }}>
               <RestrictedActionButton
                 testID={`schedule-uncovered-cover-${key}`}
                 size="sm"

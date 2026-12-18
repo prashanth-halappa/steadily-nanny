@@ -7,7 +7,7 @@
 import { View } from 'react-native';
 import { Small } from '@/src/components/ui/typography';
 
-export const TIME_GUTTER_WIDTH = 52;
+export const TIME_GUTTER_WIDTH = 64;
 
 export function TimeGutter({
   start,
@@ -29,10 +29,20 @@ export function TimeGutter({
       testID={testID}
       style={{ width: TIME_GUTTER_WIDTH, paddingTop: 12, flexShrink: 0 }}
     >
-      <Small tabular className="text-muted-foreground" style={style}>
+      <Small
+        tabular
+        numberOfLines={1}
+        className="text-muted-foreground"
+        style={style}
+      >
         {start}
       </Small>
-      <Small tabular className="text-muted-foreground" style={style}>
+      <Small
+        tabular
+        numberOfLines={1}
+        className="text-muted-foreground"
+        style={style}
+      >
         {end}
       </Small>
     </View>

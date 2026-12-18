@@ -191,7 +191,7 @@
   },
   "segments": {
     "onYou": "Tú",
-    "onThem": "{{name}}",
+    "onThem": "Ellos",
     "onFamily": "La familia",
     "onOthers": "Otros",
     "done": "Hecho",
