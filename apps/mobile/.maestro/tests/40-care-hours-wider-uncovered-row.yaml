@@ -124,8 +124,19 @@ tags:
     id: 'schedule-uncovered-ask-.*'
 # THE ASSERTION. `cover.cause.nothingScheduled` — see the header's
 # cause-copy note for why this key, not `needsAdded`, is what renders.
-- assertVisible: "You set these as care hours. Nobody's booked yet."
 - takeScreenshot: ${OUT}/s5-40-c-agenda-uncovered-row
+# Direction C says the generic "you set these as care hours, nobody's booked"
+# cause once, in the header ⋯ sheet (`cover.explainer`), not on every row; the
+# row keeps only specific causes (cancelled / declined).
+- tapOn:
+    id: 'schedule-more'
+- waitForAnimationToEnd
+- assertVisible:
+    id: 'schedule-uncovered-explainer'
+- assertVisible: "You set these as care hours, and nobody's booked yet.*"
+- tapOn:
+    id: 'bottom-sheet-close-button'
+- waitForAnimationToEnd
 
 # Today's own coverage card should agree, when today falls inside the
 # window (the header's weekday caveat) — best-effort, not the flow's proof.

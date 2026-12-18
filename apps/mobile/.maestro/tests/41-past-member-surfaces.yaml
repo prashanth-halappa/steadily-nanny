@@ -144,6 +144,8 @@ appId: com.jetto.steadily.nanny
 # spans every household she has, so the household-scoped refusal is suppressed
 # there ON PURPOSE (ScheduleShiftsScreen.tsx:714). Asserting without pinning
 # the view tests whichever screen the last flow happened to leave behind.
+- tapOn:
+    id: 'schedule-more'
 - assertVisible:
     id: 'calendar-view-switcher'
 - tapOn:
@@ -195,7 +197,10 @@ appId: com.jetto.steadily.nanny
     id: 'hours-title'
 - assertVisible:
     id: 'hours-total'
-- assertVisible:
+# Direction C draws the week-shape row (`hours-week-shape` / `hours-week-bars`)
+# only when the week has hours or a schedule (WeekShapeRow.tsx); this past
+# member's week is empty, so it is correctly absent.
+- assertNotVisible:
     id: 'hours-week-bars'
 - assertVisible:
     id: 'hours-past-member-note'

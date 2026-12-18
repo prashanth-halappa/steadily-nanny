@@ -58,11 +58,24 @@ tags:
 # The thread mounts BELOW the WeekTotal card, which on this device fills the
 # screen, so it starts off-screen: scroll to it (assertVisible would fail on a
 # thread that is rendered but below the fold).
+# Direction C: the thread now sits in the list header (above the day rows) and
+# the Hours scroll position survives openLink, so the viewport can already be
+# BELOW it. Look up first (a no-op when it is on screen), then down.
+- scrollUntilVisible:
+    element:
+      id: 'hours-week-thread'
+    direction: UP
+    timeout: 10000
+    visibilityPercentage: 30
+    optional: true
 - scrollUntilVisible:
     element:
       id: 'hours-week-thread'
     direction: DOWN
     timeout: 10000
+    # The thread card is taller than the space between the header and the
+    # sticky Hours footer, so it is never 100% on screen (Direction C).
+    visibilityPercentage: 30
 - scrollUntilVisible:
     element:
       text: 'Thursday looks short — can you check?'
@@ -86,11 +99,24 @@ tags:
 # The thread mounts BELOW the WeekTotal card, which on this device fills the
 # screen, so it starts off-screen: scroll to it (assertVisible would fail on a
 # thread that is rendered but below the fold).
+# Direction C: the thread now sits in the list header (above the day rows) and
+# the Hours scroll position survives openLink, so the viewport can already be
+# BELOW it. Look up first (a no-op when it is on screen), then down.
+- scrollUntilVisible:
+    element:
+      id: 'hours-week-thread'
+    direction: UP
+    timeout: 10000
+    visibilityPercentage: 30
+    optional: true
 - scrollUntilVisible:
     element:
       id: 'hours-week-thread'
     direction: DOWN
     timeout: 10000
+    # The thread card is taller than the space between the header and the
+    # sticky Hours footer, so it is never 100% on screen (Direction C).
+    visibilityPercentage: 30
 - scrollUntilVisible:
     element:
       text: 'Thursday looks short — can you check?'
@@ -173,11 +199,24 @@ tags:
 # The thread mounts BELOW the WeekTotal card, which on this device fills the
 # screen, so it starts off-screen: scroll to it (assertVisible would fail on a
 # thread that is rendered but below the fold).
+# Direction C: the thread now sits in the list header (above the day rows) and
+# the Hours scroll position survives openLink, so the viewport can already be
+# BELOW it. Look up first (a no-op when it is on screen), then down.
+- scrollUntilVisible:
+    element:
+      id: 'hours-week-thread'
+    direction: UP
+    timeout: 10000
+    visibilityPercentage: 30
+    optional: true
 - scrollUntilVisible:
     element:
       id: 'hours-week-thread'
     direction: DOWN
     timeout: 10000
+    # The thread card is taller than the space between the header and the
+    # sticky Hours footer, so it is never 100% on screen (Direction C).
+    visibilityPercentage: 30
 - scrollUntilVisible:
     element:
       text: 'Checked — Thursday is right, I left at 17:00.'

@@ -87,8 +87,11 @@ tags:
     id: 'household-name-input'
 - eraseText
 - inputText: 'Phase4 Decline Household'
+# The title ("Name your family") has scrolled off-screen by now, so tapping it
+# is a no-op and the keyboard stays up OVER the Continue button. Tap a
+# non-interactive helper line that is on screen instead.
 - tapOn:
-    text: 'Name your family'
+    text: 'Your nanny sees this on shifts, hours, and pay.'
 - waitForAnimationToEnd
 # Converts a silent no-op tap into an immediate, obvious failure instead of a
 # 15s timeout on the next screen.

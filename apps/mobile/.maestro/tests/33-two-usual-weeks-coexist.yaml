@@ -271,13 +271,14 @@ tags:
 - tapOn:
     id: 'schedule-respond-accept'
 - waitForAnimationToEnd
+# Accepting replaces the respond screen with the pattern household's calendar
+# (ScheduleRespondScreen.handleAccept -> router.replace; same as flow 25).
 - extendedWaitUntil:
     visible:
-      id: 'schedule-respond-accept'
+      id: 'schedule-shifts-screen'
     timeout: 15000
-- assertVisible:
+- assertNotVisible:
     id: 'schedule-respond-accept'
-    enabled: false
 - takeScreenshot: ${OUT}/s3-33-g-nanny2-accepted
 
 # Nanny 2's own week: only HER hours (9am start — the care-hours prefill /

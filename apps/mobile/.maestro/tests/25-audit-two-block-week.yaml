@@ -61,14 +61,22 @@ tags:
 # The Agenda has no week arrows any more (layout spec §7.2): next week's
 # Monday is reached by scrolling the continuous list, which loads the next
 # week as it nears the end — hence the longer timeout.
+# Direction C pages the Schedule by WEEK again (week arrows, same range as the
+# old continuous list), and accepting only materialises FUTURE occurrences, so
+# step to next week with the arrow before looking for the Monday blocks.
+- tapOn:
+    id: 'schedule-week-next'
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      text: '7:00.AM.–.1:00.PM'
+      # Direction C: the agenda row's times live in the left gutter, start and
+      # end on separate lines, not as one "7:00 AM – 1:00 PM" string.
+      text: '7:00.AM'
     direction: DOWN
     timeout: 30000
 - scrollUntilVisible:
     element:
-      text: '3:00.PM.–.6:00.PM'
+      text: '3:00.PM'
     direction: DOWN
     timeout: 10000
 - takeScreenshot: 25-e-agenda-two-monday-shifts

@@ -67,6 +67,16 @@ tags:
 
 # Sign-up returns a session; the un-onboarded user lands on the role fork.
 # A long timeout because this is a network round trip plus a root re-render.
+# A brand-new account meets the Terms/Privacy clickwrap (legal gate, 2026-11-24)
+# before the role fork; agree to it, then the role screen follows.
+- extendedWaitUntil:
+    visible:
+      id: 'legal-agree'
+    timeout: 30000
+    optional: true
+- tapOn:
+    id: 'legal-agree'
+    optional: true
 - extendedWaitUntil:
     visible:
       id: 'role-screen'
@@ -107,16 +117,24 @@ tags:
     id: 'parent-name-input'
 - eraseText
 - inputText: 'Ana Halappa'
+# Dismiss the keyboard BETWEEN fields (see flow 16): with it up, the next field
+# sits under it and the tap never focuses it, so the text lands in the wrong one.
+- tapOn:
+    text: 'Your nanny sees this on shifts, hours, and pay.'
+- waitForAnimationToEnd
 - tapOn:
     id: 'phone-input'
 - eraseText
 - inputText: '07700900123'
 - tapOn:
+    text: 'Your nanny will see this. It.s how they reach you during the day.'
+- waitForAnimationToEnd
+- tapOn:
     id: 'household-name-input'
 - eraseText
 - inputText: 'The Halappa family'
 - tapOn:
-    text: 'Name your family'
+    text: 'Your nanny sees this on shifts, hours, and pay.'
 - waitForAnimationToEnd
 - takeScreenshot: ${OUT}/s1-26-e-household-filled
 - tapOn:

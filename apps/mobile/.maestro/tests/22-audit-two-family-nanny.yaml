@@ -49,11 +49,23 @@ tags:
     id: 'inbox-screen'
 - assertVisible:
     id: 'inbox-item-terms_proposal-${TWO_FAMILY_PROPOSAL_ID}'
+# Direction C: the Inbox groups items under a family heading, so family B's
+# second item sits below the fold of the "On you" list.
+- scrollUntilVisible:
+    element:
+      id: 'inbox-item-pending_pattern-${TWO_FAMILY_PATTERN_ID}'
+    direction: DOWN
+    timeout: 10000
 - assertVisible:
     id: 'inbox-item-pending_pattern-${TWO_FAMILY_PATTERN_ID}'
 - takeScreenshot: 22-a2-inbox-both-families
 
 # === A3: family B's proposal, opened via inbox, names family B ============
+- scrollUntilVisible:
+    element:
+      id: 'inbox-item-terms_proposal-${TWO_FAMILY_PROPOSAL_ID}'
+    direction: UP
+    timeout: 10000
 - tapOn:
     id: 'inbox-item-terms_proposal-${TWO_FAMILY_PROPOSAL_ID}'
 - waitForAnimationToEnd

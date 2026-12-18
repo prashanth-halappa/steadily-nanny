@@ -86,9 +86,13 @@ tags:
 # Seeded for TOMORROW, so below the NOW block the Agenda opens on.
 - scrollUntilVisible:
     element:
-      id: 'schedule-shift-withdraw-ask-.*'
+      id: 'schedule-shift-ask-more-.*'
     direction: DOWN
     timeout: 15000
+- tapOn:
+    id: 'schedule-shift-ask-more-.*'
+- assertVisible:
+    id: 'schedule-shift-withdraw-ask-.*'
 - assertVisible:
     id: 'schedule-shift-change-ask-.*'
 - takeScreenshot: parent-cover-ask-row-actions

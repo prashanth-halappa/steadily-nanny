@@ -86,6 +86,13 @@ tags:
     id: 'schedule-uncovered-ask-.*'
 - assertVisible:
     id: 'schedule-uncovered-cover-.*'
+- scrollUntilVisible:
+    element:
+      id: 'schedule-more'
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: 'schedule-more'
 - assertVisible:
     id: 'schedule-uncovered-hours-.*'
 - takeScreenshot: 21-e-agenda-uncovered-rows

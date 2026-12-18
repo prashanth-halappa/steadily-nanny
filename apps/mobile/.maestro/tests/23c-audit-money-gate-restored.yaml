@@ -5,7 +5,10 @@ appId: com.jetto.steadily.nanny
 tags:
   - audit-2026-08-17
 ---
-- runFlow: ../flows/relaunch.yaml # waits out the async dev-menu sheet
+# NOT relaunch.yaml: since the Better Auth cutover a cold start needs the API to
+# restore the session, so a relaunch while it is down lands on the root
+# `index-error` screen, never the screen under test. Stay in the live session.
+- runFlow: ../flows/dismiss-dev-menu.yaml
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
@@ -16,10 +19,14 @@ tags:
     direction: DOWN
     duration: 400
 - waitForAnimationToEnd
-- extendedWaitUntil:
-    visible:
+# Direction C: the paid-state section sits below the status card in the list
+# header, i.e. under the fold on open — scroll to it rather than wait for it.
+- scrollUntilVisible:
+    element:
       id: 'hours-paid-state'
+    direction: DOWN
     timeout: 20000
+    visibilityPercentage: 30
 - assertVisible:
     id: 'hours-paid-state'
 - assertVisible:

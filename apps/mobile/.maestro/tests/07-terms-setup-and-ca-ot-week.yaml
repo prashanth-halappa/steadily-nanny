@@ -137,11 +137,15 @@ tags:
 # band, not the button. `hideKeyboard` + scroll the button into view first.
 - hideKeyboard:
     optional: true # Maestro 2.12 + iOS 26 throws when it cannot dismiss; was a silent no-op
+# centerElement: the sticky Save footer (and its "what is missing" hint) covers
+# the bottom ~110pt, and plain scrollUntilVisible stops as soon as the button's
+# top edge peeks out from under it — the tap then lands on the footer.
 - scrollUntilVisible:
     element:
       id: 'pay-setup-preset-button'
     direction: DOWN
     timeout: 10000
+    centerElement: true
 - tapOn:
     id: 'pay-setup-preset-button'
 - waitForAnimationToEnd
@@ -316,7 +320,7 @@ tags:
           element:
             id: 'pay-setup-group-holidays'
           direction: DOWN
-          timeout: 10000
+          timeout: 30000
       - scroll
       - waitForAnimationToEnd
       - tapOn:

@@ -167,6 +167,14 @@ tags:
     visible:
       id: 'hours-screen'
     timeout: 15000
+# Direction C: the earnings line sits in the money card under the status card,
+# below the fold on open — scroll to it.
+- scrollUntilVisible:
+    element:
+      id: 'hours-earnings-line'
+    direction: DOWN
+    timeout: 15000
+    visibilityPercentage: 30
 - assertVisible:
     id: 'hours-earnings-line'
 # The approved-total figure this flow's whole claim rests on staying put —
@@ -293,6 +301,19 @@ tags:
 # THE ASSERTION. A regression that let the paid-week roll-up demote/clear the
 # snapshot (the pre-102 unconditional write) would either make this figure
 # move or make the approve controls come back — either fails here.
+- scrollUntilVisible:
+    element:
+      id: 'hours-earnings-line'
+    direction: UP
+    timeout: 15000
+    visibilityPercentage: 30
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: 'hours-earnings-line'
+    direction: DOWN
+    timeout: 15000
+    visibilityPercentage: 30
 - assertVisible: ${maestro.copiedText}
 - assertVisible:
     id: 'hours-approve-button'

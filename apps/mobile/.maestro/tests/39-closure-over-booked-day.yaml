@@ -142,6 +142,12 @@ tags:
 # Waiting for today's day header first proves the agenda loaded, so the
 # notVisible can't pass on an empty screen.
 - evalScript: "${output.today = (function () { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' }) } catch (e) { return new Date().toISOString().slice(0, 10) } })()}"
+# Direction C's Agenda opens at the top of the WEEK, not on today; the "Today"
+# button scrolls to it.
+- tapOn:
+    id: 'schedule-jump-today'
+    optional: true
+- waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
       id: 'schedule-day-today-${output.today}'

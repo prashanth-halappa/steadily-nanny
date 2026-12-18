@@ -119,6 +119,15 @@ tags:
 # --- Correct it ----------------------------------------------------------
 # Payment ids are server-generated, so the row is addressed by the stable
 # prefix of its testID as a regex.
+# Direction C: the paid-state ledger moved into the WeekMoneyCard in the list
+# header, so after the record-payment sheet closes it can be ABOVE the viewport.
+# Look up first (a no-op when it is already on screen), then down.
+- scrollUntilVisible:
+    element:
+      id: 'hours-paid-state-line-.*-open'
+    direction: UP
+    timeout: 15000
+    optional: true
 - scrollUntilVisible:
     element:
       id: 'hours-paid-state-line-.*-open'
