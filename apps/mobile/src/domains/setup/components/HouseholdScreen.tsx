@@ -26,9 +26,9 @@ import {
   HOUSEHOLD_STATES,
 } from '@steadily-nanny/shared-types/schemas/household.schema';
 import { type Href, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { type TextInput, View } from 'react-native';
 import { FieldError } from '@/src/components/ui/field-error';
 import { FieldLabel } from '@/src/components/ui/field-label';
 import { Input } from '@/src/components/ui/input';
@@ -57,6 +57,8 @@ import { useAuthStore } from '@/src/store/auth';
 import { useSetupProgressStore } from '@/src/store/setupProgress';
 
 export function HouseholdScreen() {
+  const phoneRef = useRef<TextInput>(null);
+  const householdNameRef = useRef<TextInput>(null);
   const router = useRouter();
   const { t } = useTranslation('household');
   const session = useAuthStore(s => s.session);
@@ -252,6 +254,9 @@ export function HouseholdScreen() {
           onChangeText={setDisplayName}
           placeholder={t('setup.parentNamePlaceholder')}
           autoCapitalize="words"
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => phoneRef.current?.focus()}
         />
         <Small testID="parent-name-hint" className="text-muted-foreground">
           {t('setup.parentNameHint')}
@@ -260,6 +265,7 @@ export function HouseholdScreen() {
       <View className="gap-2">
         <FieldLabel>{t('setup.phoneLabel')}</FieldLabel>
         <Input
+          ref={phoneRef}
           testID="phone-input"
           accessibilityLabel={t('setup.phoneLabel')}
           value={phone}
@@ -272,6 +278,8 @@ export function HouseholdScreen() {
           textContentType="telephoneNumber"
           autoComplete="tel"
           error={phoneError !== null}
+          returnKeyType="next"
+          onSubmitEditing={() => householdNameRef.current?.focus()}
         />
         <Small testID="phone-hint" className="text-muted-foreground">
           {t('setup.phoneHint')}
@@ -290,12 +298,14 @@ export function HouseholdScreen() {
       <View className="gap-2">
         <FieldLabel>{t('setup.householdNameLabel')}</FieldLabel>
         <Input
+          ref={householdNameRef}
           testID="household-name-input"
           accessibilityLabel={t('setup.householdNameLabel')}
           value={householdName}
           onChangeText={setHouseholdName}
           placeholder={t('setup.householdNamePlaceholder')}
           autoCapitalize="words"
+          returnKeyType="done"
         />
         {/* §8a — omitted entirely when there is no active nanny yet: naming
             nobody in particular is worse than saying nothing. */}

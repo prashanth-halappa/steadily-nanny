@@ -125,6 +125,20 @@ describe('HouseholdScreen — a screen of its own for the two names', () => {
     expect(screen.getByTestId('parent-name-input')).toBeTruthy();
   });
 
+  it('chains the keyboard: name and phone say Next, the last field says Done', async () => {
+    const screen = renderWithProviders(<HouseholdScreen />);
+    await waitFor(() =>
+      expect(screen.getByTestId('household-name-input')).toBeTruthy()
+    );
+    expect(screen.getByTestId('parent-name-input').props.returnKeyType).toBe(
+      'next'
+    );
+    expect(screen.getByTestId('phone-input').props.returnKeyType).toBe('next');
+    expect(screen.getByTestId('household-name-input').props.returnKeyType).toBe(
+      'done'
+    );
+  });
+
   // Was: "pre-fills the parent name from auth metadata" — but the fixture's
   // auth name was empty, so what it actually asserted was the EMAIL
   // LOCAL-PART fallback. A parent signing up as parent@… landed on "Name your

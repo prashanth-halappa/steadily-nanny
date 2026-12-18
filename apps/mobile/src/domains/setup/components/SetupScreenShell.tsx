@@ -15,11 +15,11 @@
  * (`onSkip` + `skipLabel`) for Cancel / Skip without inventing a second
  * chrome component.
  */
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
   Image,
   type ImageSourcePropType,
-  KeyboardAvoidingView,
+  Keyboard,
   Platform,
   ScrollView,
   View,
@@ -33,6 +33,26 @@ import { Body, H1, Small } from '@/src/components/ui/typography';
 import { SlimProgressBar } from './SlimProgressBar';
 
 const SCREEN_GUTTER = SCREEN_CONTENT_STYLE.padding;
+
+/** iOS keyboard height, tracked by hand. `KeyboardAvoidingView` applied no
+ * padding on this shell (measured on the simulator: Continue stayed under the
+ * keyboard), so the inset is driven straight from the keyboard events. Android
+ * keeps the window's own `adjustResize`. */
+function useKeyboardInset(): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const show = Keyboard.addListener('keyboardWillShow', e =>
+      setInset(e.endCoordinates.height)
+    );
+    const hide = Keyboard.addListener('keyboardWillHide', () => setInset(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return inset;
+}
 
 interface SetupScreenShellProps {
   /** Flow progress 0..1 (omit to hide the bar). */
@@ -76,6 +96,7 @@ export function SetupScreenShell({
   skipLabel = 'Skip for now',
   testID,
 }: SetupScreenShellProps) {
+  const keyboardInset = useKeyboardInset();
   return (
     <SafeAreaView
       style={{ flex: 1 }}
@@ -100,17 +121,14 @@ export function SetupScreenShell({
       ) : null}
 
       {/* Wraps the scroll body AND the pinned CTA so both ride above the
-          keyboard — several of these screens are multi-input forms where the
+          keyboard (bottom padding = keyboard height) — several of these screens are multi-input forms where the
           keyboard otherwise covers a field and Continue at the same time.
           Sits below the back button / progress bar so the chrome stays put,
           and `edges` above drops `bottom` so the safe-area inset is not
           counted twice against the CTA's own `pb-8`. Android is left on the
           window's own `adjustResize` (Expo default) — `behavior="height"`
           there would shrink the layout a second time. */}
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <View style={{ flex: 1, paddingBottom: keyboardInset }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -180,7 +198,7 @@ export function SetupScreenShell({
             </Button>
           ) : null}
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

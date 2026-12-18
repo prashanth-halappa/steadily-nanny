@@ -117,25 +117,20 @@ tags:
     id: 'parent-name-input'
 - eraseText
 - inputText: 'Ana Halappa'
-# Dismiss the keyboard BETWEEN fields (see flow 16): with it up, the next field
-# sits under it and the tap never focuses it, so the text lands in the wrong one.
-- tapOn:
-    text: 'Your nanny sees this on shifts, hours, and pay.'
-- waitForAnimationToEnd
+- takeScreenshot: ${OUT}/s1-26-d2-household-keyboard
+# The keyboard inset (SetupScreenShell) keeps Continue above the keyboard and
+# the fields chain with returnKeyType "next", so no dismiss between fields.
 - tapOn:
     id: 'phone-input'
 - eraseText
 - inputText: '07700900123'
-- tapOn:
-    text: 'Your nanny will see this. It.s how they reach you during the day.'
+# The phone pad's own "Next" (returnKeyType) hops to the family name field.
+- tapOn: 'Next'
 - waitForAnimationToEnd
-- tapOn:
-    id: 'household-name-input'
 - eraseText
 - inputText: 'The Halappa family'
-- tapOn:
-    text: 'Your nanny sees this on shifts, hours, and pay.'
-- waitForAnimationToEnd
+- assertVisible:
+    id: 'household-screen-cta'
 - takeScreenshot: ${OUT}/s1-26-e-household-filled
 - tapOn:
     id: 'household-screen-cta'
