@@ -53,6 +53,28 @@ describe('WeekProgressTracker', () => {
     expect(queryByText(/sent/i)).toBeNull();
   });
 
+  it('lets every label wrap or shrink inside its own column so neighbours never collide', () => {
+    const { getByTestId } = render(
+      <WeekProgressTracker
+        progress={progress([
+          ['logged', 'done'],
+          ['opened', 'done'],
+          ['approved', 'done'],
+          ['markedPaid', 'current'],
+        ])}
+        viewerRole="nanny"
+      />
+    );
+    for (const key of ['logged', 'opened', 'approved', 'markedPaid']) {
+      const label = getByTestId(`hours-progress-step-${key}-label`);
+      expect(label.props.numberOfLines).toBe(2);
+      expect(
+        Object.assign({}, ...(label.props.style as object[]).filter(Boolean))
+          .flexShrink
+      ).toBe(1);
+    }
+  });
+
   it('labels each step with its state for screen readers', () => {
     const { getByTestId } = render(
       <WeekProgressTracker progress={SUBMITTED_VIEWED} viewerRole="nanny" />

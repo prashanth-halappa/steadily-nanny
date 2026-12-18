@@ -89,19 +89,12 @@ export function WeekProgressTracker({
         const done = step.state === 'done';
         const isLast = index === progress.steps.length - 1;
         return (
-          <View
-            key={step.key}
-            className={
-              isLast
-                ? 'flex-row items-center'
-                : 'flex-1 flex-row items-center gap-1.5'
-            }
-          >
+          <View key={step.key} className="flex-1 flex-row items-center gap-1.5">
             <View
               testID={`hours-progress-step-${step.key}`}
               accessible
               accessibilityLabel={stepA11y(step.state, label, t)}
-              className="flex-row items-center gap-1"
+              className="shrink flex-row items-center gap-1"
             >
               {done ? (
                 <Check
@@ -114,8 +107,9 @@ export function WeekProgressTracker({
               <Caption
                 testID={`hours-progress-step-${step.key}-label`}
                 weight={step.state === 'current' ? 'bold' : 'semibold'}
-                numberOfLines={1}
+                numberOfLines={2}
                 style={{
+                  flexShrink: 1,
                   color: done
                     ? colors.successInk
                     : step.state === 'current'
